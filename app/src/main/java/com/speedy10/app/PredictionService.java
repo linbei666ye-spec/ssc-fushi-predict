@@ -1,4 +1,3 @@
-
 package com.speedy10.app;
 
 import android.app.Notification;
@@ -14,26 +13,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class PredictionService extends Service {
 
     private static final String TAG = "PredictionService";
-
-    private static final String CURRENT_URL =
-            "https://speedy10-proxy.lin-bei666ye.workers.dev/api?type=current";
-
     private static final String CHANNEL_ID = "speedy10_service_channel";
     private static final int NOTIFICATION_ID = 1001;
-
     private static final long CHECK_INTERVAL = 10_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -46,23 +33,38 @@ public class PredictionService extends Service {
     private final Runnable checkRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!running) {
-                return;
-            }
+            if (!running) return;
 
-            if (executor != null && !executor.isShutdown() && !checking) {
+            if (executor != null &&
+                    !executor.isShutdown() &&
+                    !checking) {
+
                 checking = true;
 
-                executor.execute(() -> {
-                    try {
-                        checkLatestDraw();
-                    } finally {
-                        checking = false;
-                    }
-                });
+                try {
+                    executor.execute(() -> {
+                        try {
+                            checkPrediction();
+                        } catch (Exception e) {
+                            Log.e(TAG, "后台检查异常", e);
+                            updateNotification(
+                                    "后台检查失败：" + errorMessage(e)
+                            );
+                        } finally {
+                            checking = false;
+                        }
+                    });
+                } catch (Exception e) {
+                    checking = false;
+                    updateNotification(
+                            "后台任务启动失败：" + errorMessage(e)
+                    );
+                }
             }
 
-            handler.postDelayed(this, CHECK_INTERVAL);
+            if (running) {
+                handler.postDelayed(this, CHECK_INTERVAL);
+            }
         }
     };
 
@@ -76,39 +78,133 @@ public class PredictionService extends Service {
 
         startServiceNotification();
 
-        Log.d(TAG, "预测后台服务已启动");
+        Log.d(TAG, "后台预测服务已创建");
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public int onStartCommand(
+            Intent intent,
+            int flags,
+            int startId) {
 
         if (!running) {
             running = true;
+
+            updateNotification(
+                    "后台监控运行中，正在进行首次检查"
+            );
+
             handler.post(checkRunnable);
         }
 
         return START_STICKY;
     }
 
-    private void startServiceNotification() {
+    private void checkPrediction() {
 
-        Notification notification;
+        Log.d(TAG, "开始执行后台预测检查");
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notification = new Notification.Builder(this, CHANNEL_ID)
-                    .setContentTitle("极速复式预测Pro")
-                    .setContentText("后台监控运行中，正在检查预测记录")
-                    .setSmallIcon(android.R.drawable.ic_popup_sync)
-                    .setOngoing(true)
-                    .build();
-        } else {
-            notification = new Notification.Builder(this)
-                    .setContentTitle("极速复式预测Pro")
-                    .setContentText("后台监控运行中")
-                    .setSmallIcon(android.R.drawable.ic_popup_sync)
-                    .setOngoing(true)
-                    .build();
+        String result;
+
+        try {
+            result = PredictionEngine.runWithResult(this);
+        } catch (Exception e) {
+            Log.e(TAG, "预测引擎调用异常", e);
+            result = "失败：" + errorMessage(e);
         }
+
+        if (result == null || result.trim().isEmpty()) {
+            result = "失败：预测引擎没有返回执行结果";
+        }
+
+        SharedPreferences prefs =
+                getSharedPreferences("speedy10_data", MODE_PRIVATE);
+
+        if (result.startsWith("成功：")) {
+
+            String issue = prefs.getString("last_issue", "");
+            String numbers = prefs.getString("last_numbers", "");
+            String nextIssue = prefs.getString("next_issue", "");
+
+            String checkTime = new java.text.SimpleDateFormat(
+                    "HH:mm:ss",
+                    java.util.Locale.getDefault()
+            ).format(new java.util.Date());
+
+            String message =
+                    "检查成功｜" + checkTime +
+                    "\n最新开奖：第" + issue + "期" +
+                    "\n开奖号码：" + formatNumbers(numbers) +
+                    "\n预测目标：第" + nextIssue + "期" +
+                    "\n" + result.substring(3);
+
+            prefs.edit()
+                    .putString("service_last_seen_issue", issue)
+                    .putString(
+                            "service_last_check_time",
+                            String.valueOf(System.currentTimeMillis())
+                    )
+                    .putString("service_last_result", message)
+                    .apply();
+
+            updateNotification(message);
+
+            Log.i(TAG, message);
+
+        } else {
+
+            String oldIssue = prefs.getString("last_issue", "");
+            String oldNumbers = prefs.getString("last_numbers", "");
+
+            String message =
+                    "后台检查失败\n" + result +
+                    (oldIssue.isEmpty()
+                            ? ""
+                            : "\n上次成功开奖：第" +
+                              oldIssue + "期 " +
+                              formatNumbers(oldNumbers));
+
+            prefs.edit()
+                    .putString(
+                            "service_last_check_time",
+                            String.valueOf(System.currentTimeMillis())
+                    )
+                    .putString("service_last_result", message)
+                    .apply();
+
+            updateNotification(message);
+
+            Log.e(TAG, message);
+        }
+    }
+
+    private String formatNumbers(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return "暂时没有号码";
+        }
+
+        String[] parts = value.trim().split("[,，\\s-]+");
+
+        if (parts.length == 5) {
+            return String.join("-", parts);
+        }
+
+        return value;
+    }
+
+    private String errorMessage(Exception e) {
+        String message = e.getMessage();
+
+        if (message == null || message.trim().isEmpty()) {
+            return e.getClass().getSimpleName();
+        }
+
+        return message;
+    }
+
+    private void startServiceNotification() {
+        Notification notification =
+                buildNotification("后台监控运行中，等待首次检查");
 
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
@@ -121,17 +217,54 @@ public class PredictionService extends Service {
         }
     }
 
-    private void createNotificationChannel() {
+    private void updateNotification(String message) {
+        NotificationManager manager =
+                getSystemService(NotificationManager.class);
+
+        if (manager == null) return;
+
+        manager.notify(
+                NOTIFICATION_ID,
+                buildNotification(message)
+        );
+    }
+
+    private Notification buildNotification(String message) {
+        Notification.Builder builder;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder = new Notification.Builder(this, CHANNEL_ID);
+        } else {
+            builder = new Notification.Builder(this);
+        }
 
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "后台预测监控",
-                    NotificationManager.IMPORTANCE_LOW
+        builder.setContentTitle("极速复式预测Pro")
+                .setContentText(message)
+                .setStyle(
+                        new Notification.BigTextStyle().bigText(message)
+                )
+                .setSmallIcon(android.R.drawable.ic_popup_sync)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis());
+
+        return builder.build();
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+            NotificationChannel channel =
+                    new NotificationChannel(
+                            CHANNEL_ID,
+                            "后台预测监控",
+                            NotificationManager.IMPORTANCE_LOW
+                    );
+
+            channel.setDescription(
+                    "显示最新开奖结果和后台预测执行情况"
             );
-
-            channel.setDescription("极速复式预测Pro后台开奖监控");
 
             NotificationManager manager =
                     getSystemService(NotificationManager.class);
@@ -142,97 +275,16 @@ public class PredictionService extends Service {
         }
     }
 
-    private void checkLatestDraw() {
-
-        HttpURLConnection connection = null;
-
-        try {
-            URL url = new URL(CURRENT_URL);
-
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(10000);
-            connection.setReadTimeout(10000);
-            connection.setUseCaches(false);
-
-            int responseCode = connection.getResponseCode();
-
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                Log.e(TAG, "开奖接口请求失败：" + responseCode);
-                return;
-            }
-
-            InputStream inputStream = connection.getInputStream();
-
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(inputStream, "UTF-8")
-            );
-
-            StringBuilder result = new StringBuilder();
-            String line;
-
-            while ((line = reader.readLine()) != null) {
-                result.append(line);
-            }
-
-            reader.close();
-            inputStream.close();
-
-            JSONObject root = new JSONObject(result.toString());
-
-            JSONObject data = root
-                    .getJSONObject("result")
-                    .getJSONObject("data");
-
-            String currentIssue = data.optString("preDrawIssue", "");
-
-            if (currentIssue.isEmpty()) {
-                Log.e(TAG, "没有读取到最新期号");
-                return;
-            }
-
-            SharedPreferences preferences =
-                    getSharedPreferences("speedy10_data", MODE_PRIVATE);
-
-            String savedIssue =
-                    preferences.getString("service_last_seen_issue", "");
-
-            Log.d(TAG, "当前开奖期号：" + currentIssue);
-            Log.d(TAG, "上次处理期号：" + savedIssue);
-
-            // 每次检查都运行引擎。
-            // 引擎内部会判断目标期是否已经存在，避免重复创建。
-            Log.d(TAG, "开始检查并更新预测记录");
-
-            boolean success = PredictionEngine.run(this);
-
-            if (success) {
-
-                preferences.edit()
-                        .putString("service_last_seen_issue", currentIssue)
-                        .putString("service_last_check_time",
-                                String.valueOf(System.currentTimeMillis()))
-                        .apply();
-
-                Log.d(TAG, "预测记录检查完成，当前开奖：" + currentIssue);
-
-            } else {
-                Log.e(TAG, "预测引擎执行失败，稍后重新检查");
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "后台检查开奖失败：" + e.getMessage(), e);
-
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
-        }
-    }
-
     @Override
-    public void onTimeout(int startId, int foregroundServiceType) {
-        Log.w(TAG, "系统限制了后台服务运行时间，正在停止服务");
+    public void onTimeout(
+            int startId,
+            int foregroundServiceType) {
+
+        Log.w(TAG, "系统限制了后台服务运行时间");
+
+        updateNotification(
+                "后台服务达到系统运行时间限制，请重新打开APP"
+        );
 
         running = false;
         handler.removeCallbacks(checkRunnable);
@@ -243,7 +295,6 @@ public class PredictionService extends Service {
 
     @Override
     public void onDestroy() {
-
         running = false;
 
         handler.removeCallbacks(checkRunnable);
@@ -253,7 +304,7 @@ public class PredictionService extends Service {
             executor = null;
         }
 
-        Log.d(TAG, "后台预测服务已停止");
+        Log.w(TAG, "后台预测服务已停止");
 
         super.onDestroy();
     }
