@@ -41,6 +41,7 @@ public class PredictionService extends Service {
     private ExecutorService executor;
 
     private volatile boolean running = false;
+    private volatile boolean checking = false;
 
     private final Runnable checkRunnable = new Runnable() {
         @Override
@@ -49,8 +50,16 @@ public class PredictionService extends Service {
                 return;
             }
 
-            if (executor != null && !executor.isShutdown()) {
-                executor.execute(() -> checkLatestDraw());
+            if (executor != null && !executor.isShutdown() && !checking) {
+                checking = true;
+
+                executor.execute(() -> {
+                    try {
+                        checkLatestDraw();
+                    } finally {
+                        checking = false;
+                    }
+                });
             }
 
             handler.postDelayed(this, CHECK_INTERVAL);
@@ -88,7 +97,7 @@ public class PredictionService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notification = new Notification.Builder(this, CHANNEL_ID)
                     .setContentTitle("极速复式预测Pro")
-                    .setContentText("后台监控运行中，正在检查开奖数据")
+                    .setContentText("后台监控运行中，正在检查预测记录")
                     .setSmallIcon(android.R.drawable.ic_popup_sync)
                     .setOngoing(true)
                     .build();
@@ -191,28 +200,24 @@ public class PredictionService extends Service {
             Log.d(TAG, "当前开奖期号：" + currentIssue);
             Log.d(TAG, "上次处理期号：" + savedIssue);
 
-            if (!currentIssue.equals(savedIssue)) {
+            // 每次检查都运行引擎。
+            // 引擎内部会判断目标期是否已经存在，避免重复创建。
+            Log.d(TAG, "开始检查并更新预测记录");
 
-                Log.d(TAG, "发现新开奖，开始更新预测记录");
+            boolean success = PredictionEngine.run(this);
 
-                boolean success = PredictionEngine.run(this);
+            if (success) {
 
-                if (success) {
+                preferences.edit()
+                        .putString("service_last_seen_issue", currentIssue)
+                        .putString("service_last_check_time",
+                                String.valueOf(System.currentTimeMillis()))
+                        .apply();
 
-                    preferences.edit()
-                            .putString("service_last_seen_issue", currentIssue)
-                            .putString("service_last_check_time",
-                                    String.valueOf(System.currentTimeMillis()))
-                            .apply();
-
-                    Log.d(TAG, "新期开奖处理成功：" + currentIssue);
-
-                } else {
-                    Log.e(TAG, "预测引擎执行失败，稍后重新检查");
-                }
+                Log.d(TAG, "预测记录检查完成，当前开奖：" + currentIssue);
 
             } else {
-                Log.d(TAG, "没有新开奖");
+                Log.e(TAG, "预测引擎执行失败，稍后重新检查");
             }
 
         } catch (Exception e) {
