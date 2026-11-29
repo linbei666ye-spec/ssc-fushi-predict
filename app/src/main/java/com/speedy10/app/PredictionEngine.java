@@ -1,4 +1,3 @@
-
 package com.speedy10.app;
 
 import android.content.Context;
@@ -36,7 +35,13 @@ public class PredictionEngine {
 
     private PredictionEngine() {}
 
+    // 保留原来的调用方式，兼容其他文件
     public static boolean run(Context context) {
+        return runWithResult(context).startsWith("成功：");
+    }
+
+    // 返回详细的后台执行结果
+    public static String runWithResult(Context context) {
         try {
             JSONObject current = new JSONObject(request(CURRENT_URL));
 
@@ -82,7 +87,7 @@ public class PredictionEngine {
                 JSONObject history = new JSONObject(request(HISTORY_URL));
                 collectHistory(history, draws);
             } catch (Exception e) {
-                Log.e("Speedy10", "历史数据读取失败", e);
+                Log.e("Speedy10", "历史数据读取失败，继续使用已保存的数据", e);
             }
 
             addDraw(draws, issue, code);
@@ -90,12 +95,24 @@ public class PredictionEngine {
 
             settleRecords(records, draws);
 
-            // 生成预测失败时，整个后台任务报告失败
+            // 判断目标期是否已经存在预测
+            boolean alreadyExists = false;
+
+            for (int i = 0; i < records.length(); i++) {
+                JSONObject old = records.optJSONObject(i);
+
+                if (old != null &&
+                    nextIssue.equals(old.optString("issue"))) {
+                    alreadyExists = true;
+                    break;
+                }
+            }
+
+            // 已存在就保留，不重复生成
             if (!createPrediction(records, draws, nextIssue)) {
                 throw new Exception("下一期预测生成失败");
             }
 
-            // 提交保存并检查是否成功
             boolean saved = prefs.edit()
                 .putString("draws", draws.toString())
                 .putString("records", records.toString())
@@ -109,16 +126,38 @@ public class PredictionEngine {
                 throw new Exception("后台数据保存失败");
             }
 
-            Log.i("Speedy10",
-                "预测引擎运行成功，当前期：" + issue +
-                "，目标期：" + nextIssue +
-                "，预测记录数量：" + records.length());
+            StringBuilder numbers = new StringBuilder();
 
-            return true;
+            for (int i = 0; i < code.length; i++) {
+                if (i > 0) numbers.append("-");
+                numbers.append(code[i]);
+            }
+
+            String action = alreadyExists
+                ? "目标期预测已存在，未重复生成"
+                : "已生成下一期新预测";
+
+            String message =
+                "成功：第" + issue +
+                "期，开奖号码 " + numbers +
+                "；目标期 " + nextIssue +
+                "；" + action +
+                "；记录 " + records.length() + "条";
+
+            Log.i("Speedy10", message);
+
+            return message;
 
         } catch (Exception e) {
             Log.e("Speedy10", "预测引擎运行失败", e);
-            return false;
+
+            String reason = e.getMessage();
+
+            if (reason == null || reason.trim().isEmpty()) {
+                reason = e.getClass().getSimpleName();
+            }
+
+            return "失败：" + reason;
         }
     }
 
@@ -721,14 +760,13 @@ public class PredictionEngine {
         return best;
     }
 
-    // 修复版：新预测放在最前面，不覆盖旧记录
+    // 同一期已有记录时不重复生成
     private static boolean createPrediction(
         JSONArray records,
         JSONArray drawArray,
         String nextIssue
     ) {
         try {
-            // 同一期已经有预测时，不重复生成
             for (int i = 0; i < records.length(); i++) {
                 JSONObject old = records.optJSONObject(i);
 
@@ -784,7 +822,6 @@ public class PredictionEngine {
 
             record.put("singleCode", single);
 
-            // 创建新数组：第一条是新预测，后面保留旧记录
             JSONArray updated = new JSONArray();
             updated.put(record);
 
@@ -802,7 +839,6 @@ public class PredictionEngine {
                 updated.put(old);
             }
 
-            // 将新数组内容写回原数组
             while (records.length() > 0) {
                 records.remove(records.length() - 1);
             }
