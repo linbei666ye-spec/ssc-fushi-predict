@@ -2,9 +2,7 @@
 package com.speedy10.app;
 
 import android.app.Activity;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -13,6 +11,7 @@ import android.webkit.WebViewClient;
 import android.view.ViewGroup;
 
 import org.json.JSONObject;
+
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -36,16 +35,26 @@ public class MainActivity extends Activity {
                 );
 
                 JSONObject data = new JSONObject();
+
                 data.put("draws", new org.json.JSONArray(
                     prefs.getString("draws", "[]")
                 ));
+
                 data.put("records", new org.json.JSONArray(
                     prefs.getString("records", "[]")
                 ));
-                data.put("last_issue", prefs.getString("last_issue", ""));
-                data.put("last_numbers", prefs.getString("last_numbers", ""));
-                data.put("next_issue", prefs.getString("next_issue", ""));
-                data.put("last_update", prefs.getLong("last_update", 0));
+
+                data.put("last_issue",
+                    prefs.getString("last_issue", ""));
+
+                data.put("last_numbers",
+                    prefs.getString("last_numbers", ""));
+
+                data.put("next_issue",
+                    prefs.getString("next_issue", ""));
+
+                data.put("last_update",
+                    prefs.getLong("last_update", 0));
 
                 return data.toString();
 
@@ -59,36 +68,28 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-// 安排后台定期补漏任务
-Constraints constraints = new Constraints.Builder()
-    .setRequiredNetworkType(NetworkType.CONNECTED)
-    .build();
+        // 网络连接正常时，安排每15分钟一次的后台补漏任务。
+        Constraints constraints = new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build();
 
-PeriodicWorkRequest workRequest =
-    new PeriodicWorkRequest.Builder(
-        PredictionWorker.class,
-        15,
-        TimeUnit.MINUTES
-    )
-    .setConstraints(constraints)
-    .build();
+        PeriodicWorkRequest workRequest =
+            new PeriodicWorkRequest.Builder(
+                PredictionWorker.class,
+                15,
+                TimeUnit.MINUTES
+            )
+            .setConstraints(constraints)
+            .build();
 
-WorkManager.getInstance(this)
-    .enqueueUniquePeriodicWork(
-        "speedy10_background_check",
-        ExistingPeriodicWorkPolicy.KEEP,
-        workRequest
-    );
-        // 启动后台开奖检查服务
-        Intent serviceIntent = new Intent(this, PredictionService.class);
+        WorkManager.getInstance(getApplicationContext())
+            .enqueueUniquePeriodicWork(
+                "speedy10_background_check",
+                ExistingPeriodicWorkPolicy.UPDATE,
+                workRequest
+            );
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent);
-        } else {
-            startService(serviceIntent);
-        }
-
-        // 创建网页窗口
+        // 创建网页窗口。
         webView = new WebView(this);
 
         webView.setLayoutParams(new ViewGroup.LayoutParams(
@@ -100,7 +101,7 @@ WorkManager.getInstance(this)
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
 
-        // 连接 Android 后台数据
+        // 连接 Android 后台数据。
         webView.addJavascriptInterface(
             new AndroidBridge(),
             "AndroidBridge"
