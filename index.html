@@ -178,12 +178,8 @@ const SYSTEMS=[
 
 const SINGLE_FEATURES=["short","medium","long","trend","omission","consensus"];
 const BASE_WEIGHTS={
-  short:0.22,
-  medium:0.22,
-  long:0.16,
-  trend:0.16,
-  omission:0.06,
-  consensus:0.18
+  short:0.22,medium:0.22,long:0.16,
+  trend:0.16,omission:0.06,consensus:0.18
 };
 
 let draws=[];
@@ -195,6 +191,11 @@ let nextDrawAt=0;
 let nextCheckAt=Date.now()+REFRESH_SECONDS*1000;
 let nextZeroCheckAt=0;
 let loading=false;
+
+function hasAndroidBridge(){
+  return !!(window.AndroidBridge &&
+    typeof AndroidBridge.getBackgroundData==="function");
+}
 
 function loadLocal(){
   try{
@@ -223,81 +224,45 @@ function saveLocal(){
   }
 }
 
-// 从 Android 后台同步开奖记录和预测记录
+// Android 后台是实时预测的唯一生成来源
 function syncBackgroundData(){
   try{
-    if(!window.AndroidBridge ||
-       typeof AndroidBridge.getBackgroundData !== "function"){
-      return false;
-    }
+    if(!hasAndroidBridge())return false;
 
-    const raw = AndroidBridge.getBackgroundData();
+    const raw=AndroidBridge.getBackgroundData();
     if(!raw)return false;
 
-    const data = JSON.parse(raw);
-    let changed = false;
+    const data=JSON.parse(raw);
+    let changed=false;
 
     if(Array.isArray(data.draws)){
-      const before = draws.length;
+      const before=JSON.stringify(draws);
       mergeDraws(data.draws);
-      if(draws.length !== before)changed = true;
+      if(JSON.stringify(draws)!==before)changed=true;
     }
 
     if(Array.isArray(data.records)){
-      const map = new Map();
+      const map=new Map();
 
       records.forEach(r=>{
-        if(r && r.issue)map.set(String(r.issue),r);
+        if(r&&r.issue)map.set(String(r.issue),r);
       });
 
+      // 后台同一期记录优先，确保号码和结算结果一致
       data.records.forEach(bg=>{
-        if(!bg || !bg.issue)return;
-
-        const key = String(bg.issue);
-        const local = map.get(key);
-
-        if(!local){
-          map.set(key,bg);
-          changed = true;
-          return;
-        }
-
-        if(bg.systems){
-          if(!local.systems)local.systems = {};
-
-          SYSTEMS.forEach(sys=>{
-            const b = bg.systems[sys.id];
-            const l = local.systems[sys.id];
-
-            if(!b)return;
-
-            if(!l || (l.status==="待开奖" &&
-              (b.status==="中" || b.status==="挂"))){
-              local.systems[sys.id] = b;
-              changed = true;
-            }
-          });
-        }
-
-        if(bg.singleCode){
-          if(!local.singleCode ||
-             (local.singleCode.status==="待开奖" &&
-             (bg.singleCode.status==="中" ||
-              bg.singleCode.status==="挂"))){
-            local.singleCode = bg.singleCode;
-            changed = true;
-          }
-        }
+        if(!bg||!bg.issue)return;
+        map.set(String(bg.issue),bg);
+        changed=true;
       });
 
-      records = Array.from(map.values())
+      records=Array.from(map.values())
         .sort((a,b)=>issueValue(b.issue)-issueValue(a.issue))
         .slice(0,300);
     }
 
     if(changed)saveLocal();
-
     return true;
+
   }catch(e){
     console.log("后台数据同步失败：",e);
     return false;
@@ -453,7 +418,7 @@ function mergeDraws(list){
     .slice(-500);
 }
 
-/* 复式 V3.0：频率 + 趋势 + 稳定性 + 温和遗漏 */
+/* 复式 V3.0 */
 function calculateScores(data,position){
   const list=data.slice(-100);
 
@@ -471,7 +436,6 @@ function calculateScores(data,position){
 
   for(let i=0;i<size;i++){
     const n=list[i].code[position];
-
     if(!Number.isInteger(n)||n<0||n>9)continue;
 
     c100[n]++;
@@ -496,10 +460,7 @@ function calculateScores(data,position){
 
   for(let i=previousStart;i<previousEnd;i++){
     const n=list[i].code[position];
-
-    if(Number.isInteger(n)&&n>=0&&n<=9){
-      previous[n]++;
-    }
+    if(Number.isInteger(n)&&n>=0&&n<=9)previous[n]++;
   }
 
   const stabilityDeviation=Array(10).fill(0);
@@ -509,26 +470,19 @@ function calculateScores(data,position){
     const from=Math.floor(block*size/4);
     const to=Math.floor((block+1)*size/4);
     const blockLength=to-from;
-
     if(blockLength<=0)continue;
-    validBlocks++;
 
+    validBlocks++;
     const blockCounts=Array(10).fill(0);
 
     for(let i=from;i<to;i++){
       const n=list[i].code[position];
-
-      if(Number.isInteger(n)&&n>=0&&n<=9){
-        blockCounts[n]++;
-      }
+      if(Number.isInteger(n)&&n>=0&&n<=9)blockCounts[n]++;
     }
 
     for(let n=0;n<10;n++){
-      const blockRate=blockCounts[n]/blockLength;
-      const overallRate=c100[n]/len100;
-
       stabilityDeviation[n]+=
-        Math.abs(blockRate-overallRate);
+        Math.abs(blockCounts[n]/blockLength-c100[n]/len100);
     }
   }
 
@@ -545,38 +499,21 @@ function calculateScores(data,position){
     const previousRate=previous[n]/previousLength;
 
     const trendScore=Math.max(0,Math.min(100,
-      50+(recentRate-previousRate)*250
-    ));
+      50+(recentRate-previousRate)*250));
 
     const averageDeviation=validBlocks===0?0:
       stabilityDeviation[n]/validBlocks;
 
-    const stabilityScore=Math.max(0,
-      100-averageDeviation*100
-    );
-
-    const omission=last[n]===-1?
-      size:size-1-last[n];
-
+    const stabilityScore=Math.max(0,100-averageDeviation*100);
+    const omission=last[n]===-1?size:size-1-last[n];
     const omissionScore=Math.min(omission,30)/30*100;
 
     const score=
-      rate100*0.32+
-      rate8*0.10+
-      rate10*0.10+
-      rate20*0.20+
-      rate50*0.12+
-      trendScore*0.10+
-      stabilityScore*0.04+
-      omissionScore*0.02;
+      rate100*0.32+rate8*0.10+rate10*0.10+
+      rate20*0.20+rate50*0.12+trendScore*0.10+
+      stabilityScore*0.04+omissionScore*0.02;
 
-    scores.push({
-      number:n,
-      score,
-      omission,
-      trend:recentRate-previousRate,
-      stability:stabilityScore
-    });
+    scores.push({number:n,score,omission,trend:recentRate-previousRate});
   }
 
   scores.sort((a,b)=>b.score-a.score||a.number-b.number);
@@ -587,17 +524,11 @@ function chooseNumbersFrom(data,position){
   return calculateScores(data,position).slice(0,7).map(x=>x.number);
 }
 
-function chooseNumbers(position){
-  return chooseNumbersFrom(draws,position);
-}
-
-/* V2.2：单码特征分析，保持原算法 */
+/* 单码 V2.2 */
 function normalizeFeature(values){
   const min=Math.min(...values);
   const max=Math.max(...values);
-
   if(max-min<0.000001)return values.map(()=>50);
-
   return values.map(v=>(v-min)/(max-min)*100);
 }
 
@@ -613,8 +544,6 @@ function calculateSingleFeatures(data){
     return empty;
   }
 
-  const positionScores=[];
-
   for(let pos=0;pos<5;pos++){
     const windows={
       w5:list.slice(-5),
@@ -628,7 +557,6 @@ function calculateSingleFeatures(data){
 
     Object.keys(windows).forEach(k=>{
       counts[k]=Array(10).fill(0);
-
       windows[k].forEach(d=>{
         const n=d.code[pos];
         if(Number.isInteger(n)&&n>=0&&n<=9)counts[k][n]++;
@@ -650,10 +578,8 @@ function calculateSingleFeatures(data){
       if(Number.isInteger(n)&&n>=0&&n<=9)lastSeen[n]=i;
     });
 
-    const gap=Array(10).fill(0);
-
     for(let n=0;n<10;n++){
-      gap[n]=lastSeen[n]===-1?
+      const gap=lastSeen[n]===-1?
         list.length:list.length-1-lastSeen[n];
 
       const rate5=counts.w5[n]/Math.max(1,windows.w5.length);
@@ -671,30 +597,19 @@ function calculateSingleFeatures(data){
 
       raw.trend[n]+=(0.5+(recent-before)*2.5)/5;
 
-      const expectedGap=10;
-      const gapScore=50+Math.min(30,
-        Math.max(-30,(gap[n]-expectedGap)*2)
-      );
-
+      const gapScore=50+Math.min(30,Math.max(-30,(gap-10)*2));
       raw.omission[n]+=gapScore/5;
 
       const appeared=windows.w20.some(d=>d.code[pos]===n);
       raw.consensus[n]+=(appeared?1:0)/5;
     }
-
-    positionScores.push(counts);
   }
 
   const output={};
-
-  SINGLE_FEATURES.forEach(k=>{
-    output[k]=normalizeFeature(raw[k]);
-  });
-
+  SINGLE_FEATURES.forEach(k=>output[k]=normalizeFeature(raw[k]));
   return output;
 }
 
-/* V2.2 动态权重 */
 function getAdaptiveWeights(data){
   const weights={...BASE_WEIGHTS};
   const list=data.slice(-100);
@@ -703,9 +618,7 @@ function getAdaptiveWeights(data){
 
   const tests=Math.min(25,list.length-30);
   const start=list.length-tests;
-
-  const hits={};
-  const tries={};
+  const hits={},tries={};
 
   SINGLE_FEATURES.forEach(k=>{
     hits[k]=0;
@@ -721,7 +634,6 @@ function getAdaptiveWeights(data){
 
     SINGLE_FEATURES.forEach(k=>{
       let best=0;
-
       for(let n=1;n<10;n++){
         if(features[k][n]>features[k][best])best=n;
       }
@@ -733,15 +645,13 @@ function getAdaptiveWeights(data){
 
   const rates={};
   let average=0;
-  let count=0;
 
   SINGLE_FEATURES.forEach(k=>{
     rates[k]=(hits[k]+2)/(tries[k]+4);
     average+=rates[k];
-    count++;
   });
 
-  average/=Math.max(1,count);
+  average/=SINGLE_FEATURES.length;
 
   const adjusted={};
   let total=0;
@@ -754,7 +664,7 @@ function getAdaptiveWeights(data){
   });
 
   SINGLE_FEATURES.forEach(k=>{
-    adjusted[k]=adjusted[k]/Math.max(0.0001,total);
+    adjusted[k]/=Math.max(0.0001,total);
   });
 
   return adjusted;
@@ -767,25 +677,11 @@ function getSingleAnalysis(data){
 
   for(let n=0;n<10;n++){
     let score=0;
-
-    SINGLE_FEATURES.forEach(k=>{
-      score+=features[k][n]*weights[k];
-    });
-
-    scores.push({
-      number:n,
-      score,
-      short:features.short[n],
-      medium:features.medium[n],
-      long:features.long[n],
-      trend:features.trend[n],
-      omission:features.omission[n],
-      consensus:features.consensus[n]
-    });
+    SINGLE_FEATURES.forEach(k=>score+=features[k][n]*weights[k]);
+    scores.push({number:n,score});
   }
 
   scores.sort((a,b)=>b.score-a.score||a.number-b.number);
-
   return{scores,weights,features};
 }
 
@@ -794,54 +690,19 @@ function chooseSingleNumber(data){
   return getSingleAnalysis(data).scores[0].number;
 }
 
-/* 创建下一期预测 */
+/*
+ * 注意：网页端不再创建实时预测。
+ * 实时预测必须由 Android PredictionEngine 生成并保存。
+ */
 function createPredictions(){
-  if(!nextIssue)return;
-
-  let prediction=records.find(r=>String(r.issue)===String(nextIssue));
-
-  if(!prediction){
-    prediction={
-      issue:String(nextIssue),
-      createdAt:new Date().toISOString(),
-      algorithm:"V3.0",
-      systems:{}
-    };
-
-    SYSTEMS.forEach(sys=>{
-      prediction.systems[sys.id]={
-        numbers:sys.positions.map(pos=>chooseNumbers(pos)),
-        status:"待开奖",
-        actual:null
-      };
-    });
-
-    prediction.singleCode={
-      number:chooseSingleNumber(draws),
-      status:"待开奖",
-      actual:null,
-      algorithm:"V2.2"
-    };
-
-    records.unshift(prediction);
-    records=records.slice(0,300);
-    saveLocal();
-    return;
-  }
-
-  if(!prediction.singleCode){
-    prediction.singleCode={
-      number:chooseSingleNumber(draws),
-      status:"待开奖",
-      actual:null,
-      algorithm:"V2.2"
-    };
-    saveLocal();
-  }
+  return;
 }
 
-/* 自动结算 */
+// Android 端负责结算。
+// 只有在普通浏览器没有 AndroidBridge 时，才由网页本地结算。
 function settleRecords(){
+  if(hasAndroidBridge())return;
+
   let changed=false;
 
   records.forEach(record=>{
@@ -886,7 +747,6 @@ function updateStats(){
     });
 
     const total=win+lose;
-
     document.getElementById(sys.id+"Win").textContent=win;
     document.getElementById(sys.id+"Lose").textContent=lose;
     document.getElementById(sys.id+"Rate").textContent=
@@ -914,7 +774,10 @@ function renderPrediction(sys){
   const box=document.getElementById(sys.id+"Prediction");
 
   if(!target){
-    box.innerHTML='<div class="muted">等待历史数据后生成预测</div>';
+    box.innerHTML='<div class="muted">等待 Android 后台生成实时预测</div>';
+    document.getElementById(
+      "issue"+(sys.id==="first"?"First":sys.id==="middle"?"Middle":"Last")
+    ).textContent="--";
     return;
   }
 
@@ -958,7 +821,7 @@ function renderSinglePrediction(){
   if(!target){
     document.getElementById("singleIssue").textContent="--";
     document.getElementById("singleNumber").textContent="--";
-    document.getElementById("singleStatus").textContent="等待预测";
+    document.getElementById("singleStatus").textContent="等待后台预测";
     document.getElementById("singleActual").textContent="实际开奖号码：--";
     return;
   }
@@ -980,7 +843,6 @@ function renderSinglePrediction(){
 
 function renderRecords(){
   const box=document.getElementById("records");
-
   document.getElementById("recordCount").textContent=records.length+"条记录";
 
   if(!records.length){
@@ -1002,7 +864,6 @@ function renderRecords(){
       if(r.singleCode.actual){
         html+='　<span class="small">开奖号：'+r.singleCode.actual.join("-")+'</span>';
       }
-
       html+='</div>';
     }
 
@@ -1035,7 +896,7 @@ function renderHistory(){
   ).join("");
 }
 
-/* 复式 V3.0 历史滚动回测 */
+/* 复式历史滚动回测 */
 function runBacktest(){
   const box=document.getElementById("backtestResults");
   const info=document.getElementById("backtestInfo");
@@ -1114,7 +975,7 @@ function runBacktest(){
   box.innerHTML=html;
 }
 
-/* V2.2 单码滚动回测，保持不变 */
+/* 单码滚动回测 */
 function runSingleBacktest(){
   const info=document.getElementById("singleBacktestInfo");
   const box=document.getElementById("singleBacktestResults");
@@ -1125,25 +986,19 @@ function runSingleBacktest(){
     return;
   }
 
-  let wins=0;
-  let tests=0;
-  let baselineWins=0;
-  let recentWins=0;
-  let recentTests=0;
+  let wins=0,tests=0,baselineWins=0,recentWins=0,recentTests=0;
 
   for(let i=30;i<draws.length;i++){
     const past=draws.slice(Math.max(0,i-100),i);
     const actual=draws[i];
 
     const predicted=chooseSingleNumber(past);
-    const hit=actual.code.includes(predicted);
-
-    if(hit)wins++;
+    if(actual.code.includes(predicted))wins++;
     tests++;
 
     if(i>=Math.max(30,draws.length-50)){
       recentTests++;
-      if(hit)recentWins++;
+      if(actual.code.includes(predicted))recentWins++;
     }
 
     const freq=Array(10).fill(0);
@@ -1194,7 +1049,7 @@ function render(){
   }
 }
 
-/* 当前开奖与历史开奖分开读取 */
+/* 读取当前开奖与历史开奖 */
 async function loadData(){
   if(loading)return;
 
@@ -1243,20 +1098,28 @@ async function loadData(){
 
     mergeDraws([{issue:current.issue,code:current.code}]);
 
+    // 从 Android 后台读取预测和结算结果
     syncBackgroundData();
+
+    // Android 模式不在网页端自行结算
     settleRecords();
-    createPredictions();
+
+    // 再同步一次，获取后台可能已更新的记录
     syncBackgroundData();
+
     saveLocal();
     render();
 
-    document.getElementById("dataStatus").textContent="当前开奖更新成功";
+    document.getElementById("dataStatus").textContent=
+      hasAndroidBridge()?"开奖及后台记录同步成功":"开奖更新成功（网页模式）";
 
     if(timeOK){
-      setMessage("当前开奖读取成功。下一期开奖："+current.drawTime);
+      setMessage("当前开奖读取成功。下一期开奖："+current.drawTime+
+        (hasAndroidBridge()?"\n实时预测由 Android 后台负责生成。":"\n当前为普通网页模式，不会生成 Android 实时预测。"));
     }else{
       setMessage("当前开奖读取成功，但接口没有提供有效的下一期开奖时间。");
     }
+
   }catch(e){
     document.getElementById("dataStatus").textContent="读取失败";
     setMessage("自动读取失败："+(e.message||String(e)));
@@ -1393,12 +1256,13 @@ loadData();
 
 setInterval(countdownTick,1000);
 
+// 定期同步 Android 后台数据
 setInterval(()=>{
   if(syncBackgroundData()){
     settleRecords();
     render();
   }
-},45000);
+},10000);
 </script>
 </body>
 </html>
