@@ -3,6 +3,7 @@ package com.speedy10.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -88,7 +89,10 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         requestNotificationPermission();
+
         scheduleBackgroundWork();
+
+        startPredictionService();
 
         createErrorLayout();
         createWebView();
@@ -98,7 +102,30 @@ public class MainActivity extends Activity {
         webView.loadUrl(PAGE_URL);
     }
 
+    // 启动后台预测服务
+    private void startPredictionService() {
+
+        Intent serviceIntent =
+            new Intent(this, PredictionService.class);
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
+        } catch (Exception e) {
+            android.util.Log.e(
+                "MainActivity",
+                "启动后台服务失败",
+                e
+            );
+        }
+    }
+
+    // 保留原来的 WorkManager 定时任务
     private void scheduleBackgroundWork() {
+
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build();
@@ -121,6 +148,7 @@ public class MainActivity extends Activity {
     }
 
     private void createWebView() {
+
         webView = new WebView(this);
 
         webView.setLayoutParams(new ViewGroup.LayoutParams(
@@ -183,6 +211,7 @@ public class MainActivity extends Activity {
     }
 
     private void createErrorLayout() {
+
         errorLayout = new LinearLayout(this);
         errorLayout.setOrientation(LinearLayout.VERTICAL);
         errorLayout.setGravity(Gravity.CENTER);
@@ -210,6 +239,7 @@ public class MainActivity extends Activity {
     }
 
     private void showError(String message) {
+
         errorText.setText(message);
         webView.setVisibility(View.GONE);
 
@@ -221,7 +251,9 @@ public class MainActivity extends Activity {
     }
 
     private void requestNotificationPermission() {
+
         if (Build.VERSION.SDK_INT >= 33) {
+
             if (checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED) {
@@ -238,10 +270,13 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+
         if (webView != null
             && webView.getVisibility() == View.VISIBLE
             && webView.canGoBack()) {
+
             webView.goBack();
+
         } else {
             super.onBackPressed();
         }
@@ -249,10 +284,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+
         if (webView != null) {
             webView.destroy();
             webView = null;
         }
+
         super.onDestroy();
     }
 }
