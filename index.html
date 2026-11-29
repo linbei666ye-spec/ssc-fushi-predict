@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>极速时时彩复式预测 V2.2</title>
+<title>极速时时彩复式预测 V3.0</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1020;color:#e8edf8;font-family:Arial,"Microsoft YaHei",sans-serif;padding:14px}
@@ -43,7 +43,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 </head>
 <body>
 
-<h1>极速时时彩复式预测 V2.2</h1>
+<h1>极速时时彩复式预测 V3.0</h1>
 
 <div class="card">
   <div class="row">
@@ -132,7 +132,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 </div>
 
 <div class="card">
-  <h2>历史回测（复式系统）</h2>
+  <h2>历史回测（复式 V3.0）</h2>
   <div class="muted" id="backtestInfo">正在分析历史数据...</div>
   <div id="backtestResults"></div>
   <div class="section-note">
@@ -222,6 +222,7 @@ function saveLocal(){
     setMessage("本地保存失败，可能是手机存储空间不足。");
   }
 }
+
 // 从 Android 后台同步开奖记录和预测记录
 function syncBackgroundData(){
   try{
@@ -236,14 +237,12 @@ function syncBackgroundData(){
     const data = JSON.parse(raw);
     let changed = false;
 
-    // 同步后台历史开奖
     if(Array.isArray(data.draws)){
       const before = draws.length;
       mergeDraws(data.draws);
       if(draws.length !== before)changed = true;
     }
 
-    // 同步后台预测记录
     if(Array.isArray(data.records)){
       const map = new Map();
 
@@ -263,7 +262,6 @@ function syncBackgroundData(){
           return;
         }
 
-        // 后台已结算的状态优先于本地待开奖状态
         if(bg.systems){
           if(!local.systems)local.systems = {};
 
@@ -455,7 +453,7 @@ function mergeDraws(list){
     .slice(-500);
 }
 
-/* 原有复式评分算法 */
+/* 复式 V3.0：频率 + 趋势 + 稳定性 + 温和遗漏 */
 function calculateScores(data,position){
   const list=data.slice(-100);
 
@@ -463,83 +461,122 @@ function calculateScores(data,position){
     return Array.from({length:10},(_,n)=>({number:n,score:0}));
   }
 
-  const freq=Array(10).fill(0);
-  const r5=Array(10).fill(0);
-  const r10=Array(10).fill(0);
-  const r20=Array(10).fill(0);
-  const r30=Array(10).fill(0);
+  const size=list.length;
+  const c8=Array(10).fill(0);
+  const c10=Array(10).fill(0);
+  const c20=Array(10).fill(0);
+  const c50=Array(10).fill(0);
+  const c100=Array(10).fill(0);
+  const last=Array(10).fill(-1);
 
-  list.forEach(d=>{
-    const n=d.code[position];
-    if(Number.isInteger(n)&&n>=0&&n<=9)freq[n]++;
-  });
+  for(let i=0;i<size;i++){
+    const n=list[i].code[position];
 
-  list.slice(-5).forEach(d=>r5[d.code[position]]++);
-  list.slice(-10).forEach(d=>r10[d.code[position]]++);
-  list.slice(-20).forEach(d=>r20[d.code[position]]++);
-  list.slice(-30).forEach(d=>r30[d.code[position]]++);
+    if(!Number.isInteger(n)||n<0||n>9)continue;
 
-  const previous10=list.slice(-20,-10);
-  const lastIndex=Array(10).fill(-1);
+    c100[n]++;
+    last[n]=i;
 
-  list.forEach((d,i)=>{
-    lastIndex[d.code[position]]=i;
-  });
-
-  const previousFreq=Array(10).fill(0);
-  previous10.forEach(d=>previousFreq[d.code[position]]++);
-
-  let volatility=0;
-
-  for(let n=0;n<10;n++){
-    const recentRate=r10[n]/Math.max(1,Math.min(10,list.length));
-    const previousRate=previousFreq[n]/Math.max(1,previous10.length);
-    volatility+=Math.abs(recentRate-previousRate);
+    if(i>=Math.max(0,size-8))c8[n]++;
+    if(i>=Math.max(0,size-10))c10[n]++;
+    if(i>=Math.max(0,size-20))c20[n]++;
+    if(i>=Math.max(0,size-50))c50[n]++;
   }
 
-  volatility/=10;
-  const dynamicFactor=Math.min(1,volatility*5);
+  const len8=Math.max(1,Math.min(8,size));
+  const len10=Math.max(1,Math.min(10,size));
+  const len20=Math.max(1,Math.min(20,size));
+  const len50=Math.max(1,Math.min(50,size));
+  const len100=Math.max(1,size);
 
-  const weights={
-    long:0.25-0.05*dynamicFactor,
-    five:0.08+0.02*dynamicFactor,
-    ten:0.18+0.03*dynamicFactor,
-    twenty:0.18,
-    thirty:0.14,
-    omission:0.05,
-    trend:0.12
-  };
+  const previousStart=Math.max(0,size-30);
+  const previousEnd=Math.max(0,size-10);
+  const previousLength=Math.max(1,previousEnd-previousStart);
+  const previous=Array(10).fill(0);
+
+  for(let i=previousStart;i<previousEnd;i++){
+    const n=list[i].code[position];
+
+    if(Number.isInteger(n)&&n>=0&&n<=9){
+      previous[n]++;
+    }
+  }
+
+  const stabilityDeviation=Array(10).fill(0);
+  let validBlocks=0;
+
+  for(let block=0;block<4;block++){
+    const from=Math.floor(block*size/4);
+    const to=Math.floor((block+1)*size/4);
+    const blockLength=to-from;
+
+    if(blockLength<=0)continue;
+    validBlocks++;
+
+    const blockCounts=Array(10).fill(0);
+
+    for(let i=from;i<to;i++){
+      const n=list[i].code[position];
+
+      if(Number.isInteger(n)&&n>=0&&n<=9){
+        blockCounts[n]++;
+      }
+    }
+
+    for(let n=0;n<10;n++){
+      const blockRate=blockCounts[n]/blockLength;
+      const overallRate=c100[n]/len100;
+
+      stabilityDeviation[n]+=
+        Math.abs(blockRate-overallRate);
+    }
+  }
 
   const scores=[];
 
   for(let n=0;n<10;n++){
-    const longRate=freq[n]/list.length*100;
-    const fiveRate=r5[n]/Math.max(1,Math.min(5,list.length))*100;
-    const tenRate=r10[n]/Math.max(1,Math.min(10,list.length))*100;
-    const twentyRate=r20[n]/Math.max(1,Math.min(20,list.length))*100;
-    const thirtyRate=r30[n]/Math.max(1,Math.min(30,list.length))*100;
+    const rate8=c8[n]/len8*100;
+    const rate10=c10[n]/len10*100;
+    const rate20=c20[n]/len20*100;
+    const rate50=c50[n]/len50*100;
+    const rate100=c100[n]/len100*100;
 
-    const omission=lastIndex[n]===-1?
-      list.length:list.length-1-lastIndex[n];
-
-    const omissionScore=Math.min(omission,20)/20*100;
-    const recentRate=r10[n]/Math.max(1,Math.min(10,list.length));
-    const previousRate=previousFreq[n]/Math.max(1,previous10.length);
+    const recentRate=c10[n]/len10;
+    const previousRate=previous[n]/previousLength;
 
     const trendScore=Math.max(0,Math.min(100,
       50+(recentRate-previousRate)*250
     ));
 
-    const score=
-      longRate*weights.long+
-      fiveRate*weights.five+
-      tenRate*weights.ten+
-      twentyRate*weights.twenty+
-      thirtyRate*weights.thirty+
-      omissionScore*weights.omission+
-      trendScore*weights.trend;
+    const averageDeviation=validBlocks===0?0:
+      stabilityDeviation[n]/validBlocks;
 
-    scores.push({number:n,score,omission,trend:recentRate-previousRate});
+    const stabilityScore=Math.max(0,
+      100-averageDeviation*100
+    );
+
+    const omission=last[n]===-1?
+      size:size-1-last[n];
+
+    const omissionScore=Math.min(omission,30)/30*100;
+
+    const score=
+      rate100*0.32+
+      rate8*0.10+
+      rate10*0.10+
+      rate20*0.20+
+      rate50*0.12+
+      trendScore*0.10+
+      stabilityScore*0.04+
+      omissionScore*0.02;
+
+    scores.push({
+      number:n,
+      score,
+      omission,
+      trend:recentRate-previousRate,
+      stability:stabilityScore
+    });
   }
 
   scores.sort((a,b)=>b.score-a.score||a.number-b.number);
@@ -554,7 +591,7 @@ function chooseNumbers(position){
   return chooseNumbersFrom(draws,position);
 }
 
-/* V2.2：单码特征分析 */
+/* V2.2：单码特征分析，保持原算法 */
 function normalizeFeature(values){
   const min=Math.min(...values);
   const max=Math.max(...values);
@@ -591,6 +628,7 @@ function calculateSingleFeatures(data){
 
     Object.keys(windows).forEach(k=>{
       counts[k]=Array(10).fill(0);
+
       windows[k].forEach(d=>{
         const n=d.code[pos];
         if(Number.isInteger(n)&&n>=0&&n<=9)counts[k][n]++;
@@ -599,15 +637,24 @@ function calculateSingleFeatures(data){
 
     const previous=list.slice(-20,-10);
     const previousCounts=Array(10).fill(0);
-    previous.forEach(d=>previousCounts[d.code[pos]]++);
+
+    previous.forEach(d=>{
+      const n=d.code[pos];
+      if(Number.isInteger(n)&&n>=0&&n<=9)previousCounts[n]++;
+    });
 
     const lastSeen=Array(10).fill(-1);
-    list.forEach((d,i)=>lastSeen[d.code[pos]]=i);
+
+    list.forEach((d,i)=>{
+      const n=d.code[pos];
+      if(Number.isInteger(n)&&n>=0&&n<=9)lastSeen[n]=i;
+    });
 
     const gap=Array(10).fill(0);
 
     for(let n=0;n<10;n++){
-      gap[n]=lastSeen[n]===-1?list.length:list.length-1-lastSeen[n];
+      gap[n]=lastSeen[n]===-1?
+        list.length:list.length-1-lastSeen[n];
 
       const rate5=counts.w5[n]/Math.max(1,windows.w5.length);
       const rate10=counts.w10[n]/Math.max(1,windows.w10.length);
@@ -625,7 +672,10 @@ function calculateSingleFeatures(data){
       raw.trend[n]+=(0.5+(recent-before)*2.5)/5;
 
       const expectedGap=10;
-      const gapScore=50+Math.min(30,Math.max(-30,(gap[n]-expectedGap)*2));
+      const gapScore=50+Math.min(30,
+        Math.max(-30,(gap[n]-expectedGap)*2)
+      );
+
       raw.omission[n]+=gapScore/5;
 
       const appeared=windows.w20.some(d=>d.code[pos]===n);
@@ -644,12 +694,7 @@ function calculateSingleFeatures(data){
   return output;
 }
 
-/*
- * V2.2 动态权重：
- * 用过去的历史滚动验证各评分维度。
- * 某维度过去表现较好，权重适度上调；
- * 表现较差则适度下调。
- */
+/* V2.2 动态权重 */
 function getAdaptiveWeights(data){
   const weights={...BASE_WEIGHTS};
   const list=data.slice(-100);
@@ -759,7 +804,7 @@ function createPredictions(){
     prediction={
       issue:String(nextIssue),
       createdAt:new Date().toISOString(),
-      algorithm:"V2.2",
+      algorithm:"V3.0",
       systems:{}
     };
 
@@ -784,7 +829,6 @@ function createPredictions(){
     return;
   }
 
-  /* 老记录没有单码时，补充单码记录 */
   if(!prediction.singleCode){
     prediction.singleCode={
       number:chooseSingleNumber(draws),
@@ -792,7 +836,6 @@ function createPredictions(){
       actual:null,
       algorithm:"V2.2"
     };
-    prediction.algorithm="V2.2";
     saveLocal();
   }
 }
@@ -992,7 +1035,7 @@ function renderHistory(){
   ).join("");
 }
 
-/* 原有复式历史回测 */
+/* 复式 V3.0 历史滚动回测 */
 function runBacktest(){
   const box=document.getElementById("backtestResults");
   const info=document.getElementById("backtestInfo");
@@ -1027,7 +1070,11 @@ function runBacktest(){
         else allHit=false;
 
         const freq=Array(10).fill(0);
-        past.forEach(d=>freq[d.code[pos]]++);
+
+        past.forEach(d=>{
+          const n=d.code[pos];
+          if(Number.isInteger(n)&&n>=0&&n<=9)freq[n]++;
+        });
 
         const baseline=freq.map((count,n)=>({number:n,count}))
           .sort((a,b)=>b.count-a.count||a.number-b.number)
@@ -1045,7 +1092,8 @@ function runBacktest(){
     totalTests++;
   }
 
-  info.textContent="回测期数："+totalTests+"期｜每期只使用之前最多100期数据";
+  info.textContent="V3.0回测期数："+totalTests+
+    "期｜每期只使用之前最多100期数据";
 
   let html="";
 
@@ -1066,7 +1114,7 @@ function runBacktest(){
   box.innerHTML=html;
 }
 
-/* V2.2 单码滚动回测 */
+/* V2.2 单码滚动回测，保持不变 */
 function runSingleBacktest(){
   const info=document.getElementById("singleBacktestInfo");
   const box=document.getElementById("singleBacktestResults");
@@ -1098,10 +1146,12 @@ function runSingleBacktest(){
       if(hit)recentWins++;
     }
 
-    /* 对照组：五个位置历史频率合并 */
     const freq=Array(10).fill(0);
+
     past.forEach(d=>{
-      d.code.forEach(n=>freq[n]++);
+      d.code.forEach(n=>{
+        if(Number.isInteger(n)&&n>=0&&n<=9)freq[n]++;
+      });
     });
 
     const baseline=freq
@@ -1342,6 +1392,7 @@ render();
 loadData();
 
 setInterval(countdownTick,1000);
+
 setInterval(()=>{
   if(syncBackgroundData()){
     settleRecords();
