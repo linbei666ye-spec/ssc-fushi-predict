@@ -1,8 +1,11 @@
 
 package com.speedy10.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -23,6 +26,8 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
 
     private WebView webView;
+
+    private static final int NOTIFICATION_REQUEST_CODE = 1001;
 
     public class AndroidBridge {
 
@@ -68,7 +73,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // 网络连接正常时，安排每15分钟一次的后台补漏任务。
+        // Android 13及以上申请通知权限。
+        requestNotificationPermission();
+
+        // 安排每15分钟一次的后台补漏任务。
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build();
@@ -101,7 +109,6 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
 
-        // 连接 Android 后台数据。
         webView.addJavascriptInterface(
             new AndroidBridge(),
             "AndroidBridge"
@@ -114,6 +121,22 @@ public class MainActivity extends Activity {
         webView.loadUrl(
             "https://linbei666ye-spec.github.io/ssc-fushi-predict/"
         );
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED) {
+
+                requestPermissions(
+                    new String[]{
+                        Manifest.permission.POST_NOTIFICATIONS
+                    },
+                    NOTIFICATION_REQUEST_CODE
+                );
+            }
+        }
     }
 
     @Override
