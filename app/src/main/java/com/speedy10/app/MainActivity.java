@@ -5,13 +5,22 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -26,8 +35,13 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
 
     private WebView webView;
+    private LinearLayout errorLayout;
+    private TextView errorText;
 
     private static final int NOTIFICATION_REQUEST_CODE = 1001;
+
+    private static final String PAGE_URL =
+        "https://linbei666ye-spec.github.io/ssc-fushi-predict/";
 
     public class AndroidBridge {
 
@@ -73,10 +87,18 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Android 13及以上申请通知权限。
         requestNotificationPermission();
+        scheduleBackgroundWork();
 
-        // 安排每15分钟一次的后台补漏任务。
+        createErrorLayout();
+        createWebView();
+
+        setContentView(webView);
+
+        webView.loadUrl(PAGE_URL);
+    }
+
+    private void scheduleBackgroundWork() {
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build();
@@ -96,8 +118,9 @@ public class MainActivity extends Activity {
                 ExistingPeriodicWorkPolicy.UPDATE,
                 workRequest
             );
+    }
 
-        // 创建网页窗口。
+    private void createWebView() {
         webView = new WebView(this);
 
         webView.setLayoutParams(new ViewGroup.LayoutParams(
@@ -106,21 +129,95 @@ public class MainActivity extends Activity {
         ));
 
         WebSettings settings = webView.getSettings();
+
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setLoadsImagesAutomatically(true);
 
         webView.addJavascriptInterface(
             new AndroidBridge(),
             "AndroidBridge"
         );
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebChromeClient(new WebChromeClient());
 
-        setContentView(webView);
+        webView.setWebViewClient(new WebViewClient() {
 
-        webView.loadUrl(
-            "https://linbei666ye-spec.github.io/ssc-fushi-predict/"
-        );
+            @Override
+            public void onPageStarted(
+                WebView view,
+                String url,
+                android.graphics.Bitmap favicon
+            ) {
+                errorLayout.setVisibility(View.GONE);
+                webView.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onPageFinished(
+                WebView view,
+                String url
+            ) {
+                errorLayout.setVisibility(View.GONE);
+                webView.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onReceivedError(
+                WebView view,
+                WebResourceRequest request,
+                WebResourceError error
+            ) {
+                if (request.isForMainFrame()) {
+                    showError(
+                        "网页加载失败："
+                        + error.getDescription()
+                        + "\n错误代码："
+                        + error.getErrorCode()
+                    );
+                }
+            }
+        });
+    }
+
+    private void createErrorLayout() {
+        errorLayout = new LinearLayout(this);
+        errorLayout.setOrientation(LinearLayout.VERTICAL);
+        errorLayout.setGravity(Gravity.CENTER);
+        errorLayout.setPadding(40, 40, 40, 40);
+        errorLayout.setBackgroundColor(Color.WHITE);
+
+        errorText = new TextView(this);
+        errorText.setTextColor(Color.BLACK);
+        errorText.setTextSize(16);
+        errorText.setGravity(Gravity.CENTER);
+        errorText.setText("网页加载失败");
+
+        Button retryButton = new Button(this);
+        retryButton.setText("重新加载");
+
+        retryButton.setOnClickListener(v -> {
+            errorLayout.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            webView.clearCache(false);
+            webView.loadUrl(PAGE_URL);
+        });
+
+        errorLayout.addView(errorText);
+        errorLayout.addView(retryButton);
+    }
+
+    private void showError(String message) {
+        errorText.setText(message);
+        webView.setVisibility(View.GONE);
+
+        if (errorLayout.getParent() == null) {
+            setContentView(errorLayout);
+        } else {
+            errorLayout.setVisibility(View.VISIBLE);
+        }
     }
 
     private void requestNotificationPermission() {
@@ -141,10 +238,21 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
+        if (webView != null
+            && webView.getVisibility() == View.VISIBLE
+            && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
     }
 }
