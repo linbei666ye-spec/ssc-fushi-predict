@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,6 +24,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import androidx.work.Constraints;
@@ -35,6 +37,8 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
 
+    private static final String TAG = "MainActivity";
+
     private WebView webView;
     private LinearLayout errorLayout;
     private TextView errorText;
@@ -44,42 +48,133 @@ public class MainActivity extends Activity {
     private static final String PAGE_URL =
         "https://linbei666ye-spec.github.io/ssc-fushi-predict/";
 
+    // Android 与网页之间的数据桥接
     public class AndroidBridge {
 
         @JavascriptInterface
+        public String getBridgeStatus() {
+            return "CONNECTED";
+        }
+
+        @JavascriptInterface
+        public String ping() {
+            return "ANDROID_BRIDGE_OK";
+        }
+
+        @JavascriptInterface
         public String getBackgroundData() {
+
             try {
-                SharedPreferences prefs = getSharedPreferences(
-                    "speedy10_data",
-                    MODE_PRIVATE
-                );
+                SharedPreferences prefs =
+                    getSharedPreferences(
+                        "speedy10_data",
+                        MODE_PRIVATE
+                    );
+
+                String drawsText =
+                    prefs.getString("draws", "[]");
+
+                String recordsText =
+                    prefs.getString("records", "[]");
+
+                JSONArray draws =
+                    new JSONArray(drawsText);
+
+                JSONArray records =
+                    new JSONArray(recordsText);
+
+                int v4Count = 0;
+
+                for (int i = 0; i < records.length(); i++) {
+
+                    JSONObject record =
+                        records.optJSONObject(i);
+
+                    if (record == null) {
+                        continue;
+                    }
+
+                    JSONObject systemsV4 =
+                        record.optJSONObject("systemsV4");
+
+                    if (systemsV4 != null) {
+                        v4Count++;
+                    }
+                }
 
                 JSONObject data = new JSONObject();
 
-                data.put("draws", new org.json.JSONArray(
-                    prefs.getString("draws", "[]")
-                ));
+                data.put("bridge_connected", true);
+                data.put("bridge_status", "CONNECTED");
 
-                data.put("records", new org.json.JSONArray(
-                    prefs.getString("records", "[]")
-                ));
+                data.put("draws", draws);
+                data.put("records", records);
 
-                data.put("last_issue",
-                    prefs.getString("last_issue", ""));
+                data.put("draws_count", draws.length());
+                data.put("records_count", records.length());
+                data.put("v4_records_count", v4Count);
 
-                data.put("last_numbers",
-                    prefs.getString("last_numbers", ""));
+                data.put(
+                    "last_issue",
+                    prefs.getString("last_issue", "")
+                );
 
-                data.put("next_issue",
-                    prefs.getString("next_issue", ""));
+                data.put(
+                    "last_numbers",
+                    prefs.getString("last_numbers", "")
+                );
 
-                data.put("last_update",
-                    prefs.getLong("last_update", 0));
+                data.put(
+                    "next_issue",
+                    prefs.getString("next_issue", "")
+                );
+
+                data.put(
+                    "last_update",
+                    prefs.getLong("last_update", 0)
+                );
+
+                data.put(
+                    "service_last_result",
+                    prefs.getString("service_last_result", "")
+                );
+
+                data.put(
+                    "worker_last_result",
+                    prefs.getString("worker_last_result", "")
+                );
+
+                Log.i(
+                    TAG,
+                    "后台数据读取成功：记录 "
+                    + records.length()
+                    + " 条，V4 "
+                    + v4Count
+                    + " 条"
+                );
 
                 return data.toString();
 
             } catch (Exception e) {
-                return "{}";
+
+                Log.e(
+                    TAG,
+                    "读取后台数据失败",
+                    e
+                );
+
+                try {
+                    JSONObject error = new JSONObject();
+
+                    error.put("bridge_connected", true);
+                    error.put("bridge_status", "ERROR");
+                    error.put("error", e.toString());
+
+                    return error.toString();
+
+                } catch (Exception ignored) {
+                    return "{}";
+                }
             }
         }
     }
@@ -109,26 +204,30 @@ public class MainActivity extends Activity {
             new Intent(this, PredictionService.class);
 
         try {
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent);
             } else {
                 startService(serviceIntent);
             }
+
         } catch (Exception e) {
-            android.util.Log.e(
-                "MainActivity",
+
+            Log.e(
+                TAG,
                 "启动后台服务失败",
                 e
             );
         }
     }
 
-    // 保留原来的 WorkManager 定时任务
+    // WorkManager 定时任务
     private void scheduleBackgroundWork() {
 
-        Constraints constraints = new Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build();
+        Constraints constraints =
+            new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
 
         PeriodicWorkRequest workRequest =
             new PeriodicWorkRequest.Builder(
@@ -147,14 +246,17 @@ public class MainActivity extends Activity {
             );
     }
 
+    // 创建 WebView
     private void createWebView() {
 
         webView = new WebView(this);
 
-        webView.setLayoutParams(new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+        webView.setLayoutParams(
+            new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        );
 
         WebSettings settings = webView.getSettings();
 
@@ -163,13 +265,17 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setLoadsImagesAutomatically(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
 
+        // 注册 Android 数据接口
         webView.addJavascriptInterface(
             new AndroidBridge(),
             "AndroidBridge"
         );
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(
+            new WebChromeClient()
+        );
 
         webView.setWebViewClient(new WebViewClient() {
 
@@ -179,6 +285,7 @@ public class MainActivity extends Activity {
                 String url,
                 android.graphics.Bitmap favicon
             ) {
+
                 errorLayout.setVisibility(View.GONE);
                 webView.setVisibility(View.VISIBLE);
             }
@@ -188,8 +295,23 @@ public class MainActivity extends Activity {
                 WebView view,
                 String url
             ) {
+
                 errorLayout.setVisibility(View.GONE);
                 webView.setVisibility(View.VISIBLE);
+
+                // 检查 Android 桥接接口是否可以调用
+                view.evaluateJavascript(
+                    "(function(){"
+                    + "if(window.AndroidBridge"
+                    + "&&typeof window.AndroidBridge.getBackgroundData==='function'){"
+                    + "return window.AndroidBridge.ping();"
+                    + "}return 'BRIDGE_NOT_FOUND';"
+                    + "})()",
+                    value -> Log.i(
+                        TAG,
+                        "网页桥接检查结果：" + value
+                    )
+                );
             }
 
             @Override
@@ -198,7 +320,9 @@ public class MainActivity extends Activity {
                 WebResourceRequest request,
                 WebResourceError error
             ) {
+
                 if (request.isForMainFrame()) {
+
                     showError(
                         "网页加载失败："
                         + error.getDescription()
@@ -210,6 +334,7 @@ public class MainActivity extends Activity {
         });
     }
 
+    // 错误页面
     private void createErrorLayout() {
 
         errorLayout = new LinearLayout(this);
@@ -228,9 +353,11 @@ public class MainActivity extends Activity {
         retryButton.setText("重新加载");
 
         retryButton.setOnClickListener(v -> {
+
             errorLayout.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
-            webView.clearCache(false);
+
+            webView.clearCache(true);
             webView.loadUrl(PAGE_URL);
         });
 
@@ -250,6 +377,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    // 通知权限
     private void requestNotificationPermission() {
 
         if (Build.VERSION.SDK_INT >= 33) {
