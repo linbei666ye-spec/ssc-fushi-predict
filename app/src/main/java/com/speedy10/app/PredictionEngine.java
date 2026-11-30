@@ -1,3 +1,4 @@
+
 package com.speedy10.app;
 
 import android.content.Context;
@@ -44,9 +45,11 @@ public class PredictionEngine {
         return runWithResult(context).startsWith("成功：");
     }
 
-    public static String runWithResult(Context context) {
+    // 同一进程内，Service和Worker不能同时执行预测引擎
+    public static synchronized String runWithResult(Context context) {
         try {
             JSONObject current = new JSONObject(request(CURRENT_URL));
+
             JSONObject data = current.getJSONObject("result")
                 .getJSONObject("data");
 
@@ -97,13 +100,21 @@ public class PredictionEngine {
             settleRecords(records, draws);
 
             boolean alreadyExists = false;
+            boolean v4WasMissing = false;
 
             for (int i = 0; i < records.length(); i++) {
                 JSONObject old = records.optJSONObject(i);
 
                 if (old != null &&
                     nextIssue.equals(old.optString("issue"))) {
+
                     alreadyExists = true;
+
+                    if (!isCompleteV4(
+                        old.optJSONObject("systemsV4"))) {
+                        v4WasMissing = true;
+                    }
+
                     break;
                 }
             }
@@ -112,6 +123,7 @@ public class PredictionEngine {
                 throw new Exception("下一期预测生成失败");
             }
 
+            // 保存开奖和预测记录
             boolean saved = prefs.edit()
                 .putString("draws", draws.toString())
                 .putString("records", records.toString())
@@ -125,6 +137,19 @@ public class PredictionEngine {
                 throw new Exception("后台数据保存失败");
             }
 
+            // 保存后重新读取，确认V4.0确实写入
+            JSONObject savedV4Record = findRecord(
+                prefs, nextIssue
+            );
+
+            if (savedV4Record == null ||
+                !isCompleteV4(
+                    savedV4Record.optJSONObject("systemsV4"))) {
+                throw new Exception(
+                    "V4.0保存后检查失败，目标期：" + nextIssue
+                );
+            }
+
             StringBuilder numbers = new StringBuilder();
 
             for (int i = 0; i < code.length; i++) {
@@ -132,16 +157,23 @@ public class PredictionEngine {
                 numbers.append(code[i]);
             }
 
-            String action = alreadyExists
-                ? "已检查原有记录，缺少的V4.0已补充"
-                : "已生成V3.0、V4.0和单码预测";
+            String action;
+
+            if (alreadyExists && v4WasMissing) {
+                action = "已补齐原有记录的V4.0";
+            } else if (alreadyExists) {
+                action = "原有预测记录完整，V4.0检查通过";
+            } else {
+                action = "已生成V3.0、V4.0和单码预测";
+            }
 
             String message =
                 "成功：第" + issue +
                 "期，开奖号码 " + numbers +
                 "；目标期 " + nextIssue +
                 "；" + action +
-                "；记录 " + records.length() + "条";
+                "；V4.0完整；记录 " +
+                records.length() + "条";
 
             Log.i("Speedy10", message);
             return message;
@@ -158,6 +190,33 @@ public class PredictionEngine {
             return "失败：" + reason;
         }
     }
+
+    // ---------------- 查找记录 ----------------
+
+    private static JSONObject findRecord(
+        SharedPreferences prefs,
+        String issue
+    ) throws Exception {
+
+        if (issue == null || issue.isEmpty()) return null;
+
+        JSONArray records = new JSONArray(
+            prefs.getString("records", "[]")
+        );
+
+        for (int i = 0; i < records.length(); i++) {
+            JSONObject record = records.optJSONObject(i);
+
+            if (record != null &&
+                issue.equals(record.optString("issue"))) {
+                return record;
+            }
+        }
+
+        return null;
+    }
+
+    // ---------------- 网络读取 ----------------
 
     private static String request(String address) throws Exception {
         HttpURLConnection connection = null;
@@ -190,6 +249,8 @@ public class PredictionEngine {
         }
     }
 
+    // ---------------- 解析开奖号码 ----------------
+
     private static int[] parseCode(String value) {
         if (value == null) return null;
 
@@ -200,9 +261,14 @@ public class PredictionEngine {
             try {
                 for (int i = 0; i < 5; i++) {
                     result[i] = Integer.parseInt(parts[i]);
-                    if (result[i] < 0 || result[i] > 9) return null;
+
+                    if (result[i] < 0 || result[i] > 9) {
+                        return null;
+                    }
                 }
+
                 return result;
+
             } catch (Exception ignored) {}
         }
 
@@ -216,6 +282,8 @@ public class PredictionEngine {
 
         return result;
     }
+
+    // ---------------- 历史数据解析 ----------------
 
     private static void collectHistory(
         JSONObject object, JSONArray draws
@@ -249,9 +317,12 @@ public class PredictionEngine {
                 JSONArray array = (JSONArray) object;
 
                 for (int i = 0; i < array.length(); i++) {
-                    collectObject(array.get(i), draws,
-                        issueKeys, codeKeys, depth + 1);
+                    collectObject(
+                        array.get(i), draws,
+                        issueKeys, codeKeys, depth + 1
+                    );
                 }
+
                 return;
             }
 
@@ -282,6 +353,7 @@ public class PredictionEngine {
                         }
 
                         codeText = builder.toString();
+
                     } else {
                         codeText = String.valueOf(value);
                     }
@@ -303,8 +375,10 @@ public class PredictionEngine {
 
                 if (child instanceof JSONObject ||
                     child instanceof JSONArray) {
-                    collectObject(child, draws,
-                        issueKeys, codeKeys, depth + 1);
+                    collectObject(
+                        child, draws,
+                        issueKeys, codeKeys, depth + 1
+                    );
                 }
             }
 
@@ -312,6 +386,8 @@ public class PredictionEngine {
             Log.e("Speedy10", "解析历史数据失败", e);
         }
     }
+
+    // ---------------- 添加开奖 ----------------
 
     private static void addDraw(
         JSONArray draws, String issue, int[] code
@@ -376,6 +452,8 @@ public class PredictionEngine {
         }
     }
 
+    // ---------------- 开奖数据对象 ----------------
+
     private static class Draw {
         String issue;
         int[] code;
@@ -400,6 +478,7 @@ public class PredictionEngine {
 
                 for (int p = 0; p < 5; p++) {
                     code[p] = numbers.getInt(p);
+
                     if (code[p] < 0 || code[p] > 9) {
                         throw new Exception("号码超出范围");
                     }
@@ -429,11 +508,13 @@ public class PredictionEngine {
         double[] c20 = new double[10];
         double[] c50 = new double[10];
         double[] c100 = new double[10];
+
         int[] last = new int[10];
         Arrays.fill(last, -1);
 
         for (int i = 0; i < size; i++) {
             int number = list.get(i).code[position];
+
             c100[number]++;
             last[number] = i;
 
@@ -452,6 +533,7 @@ public class PredictionEngine {
         int previousStart = Math.max(0, size - 30);
         int previousEnd = Math.max(0, size - 10);
         int previousLength = Math.max(1, previousEnd - previousStart);
+
         double[] previous = new double[10];
 
         for (int i = previousStart; i < previousEnd; i++) {
@@ -467,8 +549,8 @@ public class PredictionEngine {
             int blockLength = to - from;
 
             if (blockLength <= 0) continue;
-            validBlocks++;
 
+            validBlocks++;
             int[] counts = new int[10];
 
             for (int i = from; i < to; i++) {
@@ -536,6 +618,7 @@ public class PredictionEngine {
             for (double[] row : features) {
                 Arrays.fill(row, 50);
             }
+
             return features;
         }
 
@@ -551,7 +634,6 @@ public class PredictionEngine {
         for (int f = 0; f < 4; f++) {
             int length = Math.min(windows[f], count);
             int from = count - length;
-
             int[] counts = new int[10];
 
             for (int i = from; i < count; i++) {
@@ -560,7 +642,8 @@ public class PredictionEngine {
 
             for (int n = 0; n < 10; n++) {
                 features[f][n] =
-                    counts[n] / (double) Math.max(1, length) * 100;
+                    counts[n] /
+                    (double) Math.max(1, length) * 100;
             }
         }
 
@@ -579,14 +662,15 @@ public class PredictionEngine {
                 (bayesLength + 20.0) * 100;
         }
 
-        // 趋势：最近10期与此前20期比较
+        // 趋势
         int recentStart = Math.max(0, count - 10);
         int previousStart = Math.max(0, count - 30);
         int previousEnd = recentStart;
 
         int recentLength = Math.max(1, count - recentStart);
-        int previousLength = Math.max(1,
-            previousEnd - previousStart);
+        int previousLength = Math.max(
+            1, previousEnd - previousStart
+        );
 
         for (int n = 0; n < 10; n++) {
             int recent = 0;
@@ -608,7 +692,7 @@ public class PredictionEngine {
                 50 + difference * 250));
         }
 
-        // 稳定性：四个区段的频率波动
+        // 稳定性
         for (int n = 0; n < 10; n++) {
             double overall = features[3][n] / 100.0;
             double deviation = 0;
@@ -630,6 +714,7 @@ public class PredictionEngine {
                 deviation += Math.abs(
                     hits / (double) length - overall
                 );
+
                 blocks++;
             }
 
@@ -655,6 +740,7 @@ public class PredictionEngine {
             double d = features[3][n];
 
             double mean = (a + b + c + d) / 4.0;
+
             double deviation =
                 (Math.abs(a - mean) +
                  Math.abs(b - mean) +
@@ -707,6 +793,7 @@ public class PredictionEngine {
         for (int f = 0; f < 9; f++) {
             rates[f] = (hits[f] + 2.0) /
                 (tries[f] + 4.0);
+
             average += rates[f];
         }
 
@@ -722,7 +809,6 @@ public class PredictionEngine {
                 Math.min(1.25, ratio));
 
             double proposed = V4_BASE_WEIGHTS[f] * factor;
-
             double lower = V4_BASE_WEIGHTS[f] * 0.80;
             double upper = V4_BASE_WEIGHTS[f] * 1.20;
 
@@ -832,12 +918,16 @@ public class PredictionEngine {
             for (int n = 0; n < 10; n++) {
                 double rate5 = c5[n] /
                     (double) Math.max(1, len5);
+
                 double rate10 = c10[n] /
                     (double) Math.max(1, len10);
+
                 double rate20 = c20[n] /
                     (double) Math.max(1, len20);
+
                 double rate50 = c50[n] /
                     (double) Math.max(1, len50);
+
                 double rate100 = c100[n] /
                     (double) list.size();
 
@@ -1002,7 +1092,49 @@ public class PredictionEngine {
         return best;
     }
 
-    // ---------------- V4.0记录生成辅助方法 ----------------
+    // ---------------- V4.0完整性检查 ----------------
+
+    private static boolean isCompleteV4(JSONObject systems) {
+        if (systems == null) return false;
+
+        for (String name : SYSTEM_NAMES) {
+            JSONObject item = systems.optJSONObject(name);
+
+            if (item == null) return false;
+
+            JSONArray positions = item.optJSONArray("numbers");
+
+            if (positions == null || positions.length() != 3) {
+                return false;
+            }
+
+            for (int p = 0; p < 3; p++) {
+                JSONArray selected = positions.optJSONArray(p);
+
+                if (selected == null || selected.length() != 7) {
+                    return false;
+                }
+
+                boolean[] seen = new boolean[10];
+
+                for (int n = 0; n < selected.length(); n++) {
+                    int number = selected.optInt(n, -1);
+
+                    if (number < 0 || number > 9) {
+                        return false;
+                    }
+
+                    if (seen[number]) return false;
+
+                    seen[number] = true;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // ---------------- V4.0记录生成 ----------------
 
     private static JSONObject buildSystemsV4(List<Draw> data)
         throws Exception {
@@ -1033,7 +1165,7 @@ public class PredictionEngine {
         return systemsV4;
     }
 
-    // ---------------- 生成V3.0 + V4.0预测 ----------------
+    // ---------------- V3.0 + V4.0预测生成 ----------------
 
     private static boolean createPrediction(
         JSONArray records,
@@ -1056,22 +1188,22 @@ public class PredictionEngine {
                     continue;
                 }
 
-                // 已有V4.0时，不重复生成
                 JSONObject oldV4 = old.optJSONObject("systemsV4");
 
-                if (oldV4 != null &&
-                    oldV4.has("first") &&
-                    oldV4.has("middle") &&
-                    oldV4.has("last")) {
-
+                // 只有完整的V4.0才跳过
+                if (isCompleteV4(oldV4)) {
                     Log.i("Speedy10",
                         "目标期已有完整V4.0记录：" + nextIssue);
 
                     return true;
                 }
 
-                // 旧记录没有V4.0，只补充V4.0
+                // 缺失或不完整时，重新生成
                 JSONObject newV4 = buildSystemsV4(data);
+
+                if (!isCompleteV4(newV4)) {
+                    throw new Exception("V4.0重新生成后仍不完整");
+                }
 
                 old.put("systemsV4", newV4);
 
@@ -1087,13 +1219,14 @@ public class PredictionEngine {
                 }
 
                 Log.i("Speedy10",
-                    "已为原有预测记录补充V4.0：" + nextIssue);
+                    "已为原有预测记录补充完整V4.0：" + nextIssue);
 
                 return true;
             }
 
             // 没有旧记录，创建完整的新预测
             JSONObject record = new JSONObject();
+
             record.put("issue", nextIssue);
             record.put("algorithm", "V3.0+V4.0/单码V2.2");
             record.put("createdAt", System.currentTimeMillis());
@@ -1126,12 +1259,14 @@ public class PredictionEngine {
                 itemV3.put("numbers", numbersV3);
                 itemV3.put("status", "待开奖");
                 itemV3.put("actual", JSONObject.NULL);
+
                 systems.put(SYSTEM_NAMES[s], itemV3);
 
                 JSONObject itemV4 = new JSONObject();
                 itemV4.put("numbers", numbersV4);
                 itemV4.put("status", "待开奖");
                 itemV4.put("actual", JSONObject.NULL);
+
                 systemsV4.put(SYSTEM_NAMES[s], itemV4);
             }
 
@@ -1145,6 +1280,10 @@ public class PredictionEngine {
             single.put("algorithm", "V2.2");
 
             record.put("singleCode", single);
+
+            if (!isCompleteV4(systemsV4)) {
+                throw new Exception("新建V4.0数据结构不完整");
+            }
 
             // 新记录放在最前面，旧记录保留
             JSONArray updated = new JSONArray();
@@ -1193,6 +1332,7 @@ public class PredictionEngine {
 
             for (int r = 0; r < records.length(); r++) {
                 JSONObject record = records.optJSONObject(r);
+
                 if (record == null) continue;
 
                 String issue = record.optString("issue");
@@ -1261,6 +1401,7 @@ public class PredictionEngine {
 
                 JSONArray numbers = item.getJSONArray("numbers");
                 JSONArray result = new JSONArray();
+
                 boolean hit = true;
 
                 for (int p = 0; p < 3; p++) {
