@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -70,11 +69,34 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   <div id="v4Prediction">
     <div class="muted">等待 Android 后台生成 V4.0 预测</div>
   </div>
-  <div class="stat">
-    <div><span class="muted">全中</span><strong class="win" id="v4Win">0</strong></div>
-    <div><span class="muted">未全中</span><strong class="lose" id="v4Lose">0</strong></div>
-    <div><span class="muted">全中率</span><strong id="v4Rate">0%</strong></div>
+
+  <div class="record">
+    <strong class="v4-title">前三 V4.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v4firstWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v4firstLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v4firstRate">0%</strong></div>
+    </div>
   </div>
+
+  <div class="record">
+    <strong class="v4-title">中三 V4.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v4middleWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v4middleLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v4middleRate">0%</strong></div>
+    </div>
+  </div>
+
+  <div class="record">
+    <strong class="v4-title">后三 V4.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v4lastWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v4lastLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v4lastRate">0%</strong></div>
+    </div>
+  </div>
+
   <div class="diagnostic">
     <strong class="v4-title">V4.0 数据检查</strong>
     <div id="v4Diagnostic" class="muted">正在检查后台数据...</div>
@@ -796,25 +818,26 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  /* V4.0：一条记录的三组全部中，才计为全中 */
-  let v4Win=0,v4Lose=0;
+  /* V4.0：前三、中三、后三分别统计各自的命中率 */
+  const completeV4Records=records.filter(isCompleteV4);
 
-  records.filter(isCompleteV4).forEach(r=>{
-    const statuses=SYSTEMS.map(sys=>r.systemsV4[sys.id].status);
+  SYSTEMS.forEach(sys=>{
+    let win=0,lose=0;
 
-    if(statuses.every(s=>s==="中")){
-      v4Win++;
-    }else if(statuses.some(s=>s==="挂")){
-      v4Lose++;
-    }
+    completeV4Records.forEach(r=>{
+      const status=r.systemsV4?.[sys.id]?.status;
+
+      if(status==="中")win++;
+      if(status==="挂")lose++;
+    });
+
+    const total=win+lose;
+
+    document.getElementById("v4"+sys.id+"Win").textContent=win;
+    document.getElementById("v4"+sys.id+"Lose").textContent=lose;
+    document.getElementById("v4"+sys.id+"Rate").textContent=
+      total?(win/total*100).toFixed(1)+"%":"0%";
   });
-
-  document.getElementById("v4Win").textContent=v4Win;
-  document.getElementById("v4Lose").textContent=v4Lose;
-
-  const v4Total=v4Win+v4Lose;
-  document.getElementById("v4Rate").textContent=
-    v4Total?(v4Win/v4Total*100).toFixed(1)+"%":"0%";
 
   let singleWin=0,singleLose=0;
 
