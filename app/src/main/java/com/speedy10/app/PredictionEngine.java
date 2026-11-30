@@ -1,4 +1,3 @@
-
 package com.speedy10.app;
 
 import android.content.Context;
@@ -134,8 +133,8 @@ public class PredictionEngine {
             }
 
             String action = alreadyExists
-                ? "目标期预测已存在，未重复生成"
-                : "已生成V3.0和V4.0预测";
+                ? "已检查原有记录，缺少的V4.0已补充"
+                : "已生成V3.0、V4.0和单码预测";
 
             String message =
                 "成功：第" + issue +
@@ -639,7 +638,7 @@ public class PredictionEngine {
                     deviation / blocks * 100);
         }
 
-        // 遗漏指标：遗漏越长，分值适度增加，但不无限增加
+        // 遗漏指标
         for (int n = 0; n < 10; n++) {
             int gap = last[n] < 0 ?
                 count : count - 1 - last[n];
@@ -648,7 +647,7 @@ public class PredictionEngine {
                 Math.min(100, gap / 30.0 * 100);
         }
 
-        // 多周期一致性：10、30、50、100期频率的综合接近程度
+        // 多周期一致性
         for (int n = 0; n < 10; n++) {
             double a = features[0][n];
             double b = features[1][n];
@@ -1003,6 +1002,37 @@ public class PredictionEngine {
         return best;
     }
 
+    // ---------------- V4.0记录生成辅助方法 ----------------
+
+    private static JSONObject buildSystemsV4(List<Draw> data)
+        throws Exception {
+
+        JSONObject systemsV4 = new JSONObject();
+
+        for (int s = 0; s < 3; s++) {
+            JSONArray numbersV4 = new JSONArray();
+
+            for (int pos : SYSTEMS[s]) {
+                JSONArray selectedV4 = new JSONArray();
+
+                for (int n : chooseNumbersV4(data, pos)) {
+                    selectedV4.put(n);
+                }
+
+                numbersV4.put(selectedV4);
+            }
+
+            JSONObject itemV4 = new JSONObject();
+            itemV4.put("numbers", numbersV4);
+            itemV4.put("status", "待开奖");
+            itemV4.put("actual", JSONObject.NULL);
+
+            systemsV4.put(SYSTEM_NAMES[s], itemV4);
+        }
+
+        return systemsV4;
+    }
+
     // ---------------- 生成V3.0 + V4.0预测 ----------------
 
     private static boolean createPrediction(
@@ -1011,21 +1041,58 @@ public class PredictionEngine {
         String nextIssue
     ) {
         try {
-            for (int i = 0; i < records.length(); i++) {
-                JSONObject old = records.optJSONObject(i);
-
-                if (old != null &&
-                    nextIssue.equals(old.optString("issue"))) {
-                    return true;
-                }
-            }
-
             List<Draw> data = readDraws(drawArray);
 
             if (data.isEmpty()) {
                 throw new Exception("没有可用于预测的历史开奖数据");
             }
 
+            // 先查找目标期是否已经存在
+            for (int i = 0; i < records.length(); i++) {
+                JSONObject old = records.optJSONObject(i);
+
+                if (old == null ||
+                    !nextIssue.equals(old.optString("issue"))) {
+                    continue;
+                }
+
+                // 已有V4.0时，不重复生成
+                JSONObject oldV4 = old.optJSONObject("systemsV4");
+
+                if (oldV4 != null &&
+                    oldV4.has("first") &&
+                    oldV4.has("middle") &&
+                    oldV4.has("last")) {
+
+                    Log.i("Speedy10",
+                        "目标期已有完整V4.0记录：" + nextIssue);
+
+                    return true;
+                }
+
+                // 旧记录没有V4.0，只补充V4.0
+                JSONObject newV4 = buildSystemsV4(data);
+
+                old.put("systemsV4", newV4);
+
+                String oldAlgorithm = old.optString(
+                    "algorithm", "V3.0"
+                );
+
+                if (!oldAlgorithm.contains("V4.0")) {
+                    old.put(
+                        "algorithm",
+                        oldAlgorithm + "+V4.0"
+                    );
+                }
+
+                Log.i("Speedy10",
+                    "已为原有预测记录补充V4.0：" + nextIssue);
+
+                return true;
+            }
+
+            // 没有旧记录，创建完整的新预测
             JSONObject record = new JSONObject();
             record.put("issue", nextIssue);
             record.put("algorithm", "V3.0+V4.0/单码V2.2");
@@ -1079,6 +1146,7 @@ public class PredictionEngine {
 
             record.put("singleCode", single);
 
+            // 新记录放在最前面，旧记录保留
             JSONArray updated = new JSONArray();
             updated.put(record);
 
@@ -1092,6 +1160,7 @@ public class PredictionEngine {
                 }
 
                 if (updated.length() >= 300) break;
+
                 updated.put(old);
             }
 
