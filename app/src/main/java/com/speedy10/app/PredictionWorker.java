@@ -59,12 +59,11 @@ public class PredictionWorker extends Worker {
 
         try {
 
+            // 记录执行前的开奖期号
             String oldIssue = prefs.getString("last_issue", "");
 
-            // 先清理当前目标期不完整的V4.0记录
-            repairIncompleteV4(prefs);
-
-            // 获取预测引擎的详细执行结果
+            // 调用统一预测引擎
+            // 引擎内部已经加入同步锁
             String engineResult =
                 PredictionEngine.runWithResult(context);
 
@@ -72,6 +71,7 @@ public class PredictionWorker extends Worker {
                 .putString("worker_engine_result", engineResult)
                 .commit();
 
+            // 检查引擎是否执行成功
             if (engineResult == null ||
                 !engineResult.startsWith("成功：")) {
 
@@ -84,16 +84,28 @@ public class PredictionWorker extends Worker {
                 return Result.retry();
             }
 
+            // 重新读取最新保存的数据
             String newIssue = prefs.getString("last_issue", "");
             String targetIssue = prefs.getString("next_issue", "");
 
-            // 检查V4.0是否真正写入
+            if (newIssue.isEmpty() || targetIssue.isEmpty()) {
+
+                String error = "开奖期号或目标期号为空";
+
+                saveFailure(prefs, error);
+
+                return Result.retry();
+            }
+
+            // 查找目标期记录
             JSONObject v4Record = findRecord(
                 prefs, targetIssue
             );
 
+            // 检查V4.0是否真正完整
             if (v4Record == null ||
-                !isCompleteV4(v4Record.optJSONObject("systemsV4"))) {
+                !isCompleteV4(
+                    v4Record.optJSONObject("systemsV4"))) {
 
                 String error =
                     "引擎运行成功，但目标期 " + targetIssue
@@ -106,6 +118,7 @@ public class PredictionWorker extends Worker {
                 return Result.retry();
             }
 
+            // 保存成功状态
             String successTime = getCurrentTime();
 
             prefs.edit()
@@ -120,6 +133,7 @@ public class PredictionWorker extends Worker {
             Log.i(TAG, "后台预测成功：" + engineResult);
             Log.i(TAG, "V4.0目标期：" + targetIssue);
 
+            // 检测是否出现新一期开奖
             if (!oldIssue.isEmpty()
                 && !newIssue.isEmpty()
                 && !oldIssue.equals(newIssue)) {
@@ -171,60 +185,16 @@ public class PredictionWorker extends Worker {
         }
     }
 
-    // 检查并清除当前目标期不完整的V4.0数据
-    private void repairIncompleteV4(
-        SharedPreferences prefs
-    ) throws Exception {
+    // ---------------- 查找指定期号记录 ----------------
 
-        String targetIssue =
-            prefs.getString("next_issue", "");
-
-        if (targetIssue.isEmpty()) return;
-
-        JSONArray records = new JSONArray(
-            prefs.getString("records", "[]")
-        );
-
-        boolean changed = false;
-
-        for (int i = 0; i < records.length(); i++) {
-
-            JSONObject record = records.optJSONObject(i);
-
-            if (record == null) continue;
-
-            if (!targetIssue.equals(
-                record.optString("issue"))) {
-                continue;
-            }
-
-            JSONObject systemsV4 =
-                record.optJSONObject("systemsV4");
-
-            if (!isCompleteV4(systemsV4)) {
-                record.remove("systemsV4");
-                changed = true;
-
-                Log.w(TAG,
-                    "发现不完整V4.0，准备重新生成：" +
-                    targetIssue);
-            }
-        }
-
-        if (changed) {
-            prefs.edit()
-                .putString("records", records.toString())
-                .commit();
-        }
-    }
-
-    // 查找指定期号的预测记录
     private JSONObject findRecord(
         SharedPreferences prefs,
         String issue
     ) throws Exception {
 
-        if (issue == null || issue.isEmpty()) return null;
+        if (issue == null || issue.isEmpty()) {
+            return null;
+        }
 
         JSONArray records = new JSONArray(
             prefs.getString("records", "[]")
@@ -243,7 +213,8 @@ public class PredictionWorker extends Worker {
         return null;
     }
 
-    // 检查三个系统及每组七个号码
+    // ---------------- V4.0完整性检查 ----------------
+
     private boolean isCompleteV4(JSONObject systems) {
 
         if (systems == null) return false;
@@ -265,10 +236,12 @@ public class PredictionWorker extends Worker {
                 return false;
             }
 
+            // 每个系统必须有三个位置
             for (int p = 0; p < 3; p++) {
 
                 JSONArray selected = positions.optJSONArray(p);
 
+                // 每个位置必须有七个号码
                 if (selected == null ||
                     selected.length() != 7) {
                     return false;
@@ -284,6 +257,7 @@ public class PredictionWorker extends Worker {
                         return false;
                     }
 
+                    // 检查号码不能重复
                     if (seen[number]) return false;
 
                     seen[number] = true;
@@ -293,6 +267,8 @@ public class PredictionWorker extends Worker {
 
         return true;
     }
+
+    // ---------------- 保存失败状态 ----------------
 
     private void saveFailure(
         SharedPreferences prefs,
@@ -307,6 +283,8 @@ public class PredictionWorker extends Worker {
             .commit();
     }
 
+    // ---------------- 当前时间 ----------------
+
     private String getCurrentTime() {
 
         return new SimpleDateFormat(
@@ -314,6 +292,8 @@ public class PredictionWorker extends Worker {
             Locale.getDefault()
         ).format(new Date());
     }
+
+    // ---------------- 发送开奖通知 ----------------
 
     private boolean sendNotification(
         Context context,
@@ -327,6 +307,7 @@ public class PredictionWorker extends Worker {
             ) != PackageManager.PERMISSION_GRANTED) {
 
                 Log.w(TAG, "通知权限未开启");
+
                 return false;
             }
         }
@@ -357,17 +338,22 @@ public class PredictionWorker extends Worker {
         Notification.Builder builder;
 
         if (Build.VERSION.SDK_INT >= 26) {
+
             builder = new Notification.Builder(
                 context, CHANNEL_ID
             );
+
         } else {
+
             builder = new Notification.Builder(context);
         }
 
         Notification notification = builder
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("极速复式预测 Pro")
-            .setContentText("检测到新一期开奖，期号：" + issue)
+            .setContentText(
+                "检测到新一期开奖，期号：" + issue
+            )
             .setStyle(
                 new Notification.BigTextStyle()
                     .bigText(
@@ -388,6 +374,7 @@ public class PredictionWorker extends Worker {
         } catch (Exception e) {
 
             Log.e(TAG, "发送通知失败", e);
+
             return false;
         }
     }
