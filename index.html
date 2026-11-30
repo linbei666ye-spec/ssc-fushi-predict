@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>极速时时彩复式预测 V3.0</title>
+<title>极速时时彩复式预测 V4.0</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1020;color:#e8edf8;font-family:Arial,"Microsoft YaHei",sans-serif;padding:14px}
@@ -14,7 +13,7 @@ h2{font-size:17px;margin:0 0 12px}
 .muted{color:#91a1bd;font-size:12px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .drawnums{display:flex;justify-content:center;gap:9px;margin:15px 0}
-.ball{width:43px;height:43px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#ff6262,#c91d35);font-size:21px;font-weight:bold;color:white;box-shadow:0 3px 9px #0006}
+.ball{width:43px;height:43px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#ff6262,#c91d35);font-size:21px;font-weight:bold;color:white}
 .countdown{text-align:center;font-size:32px;font-weight:bold;color:#ffd166;margin:12px 0}
 .issue{text-align:center;color:#a9bad7;font-size:13px}
 .numbers{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
@@ -36,14 +35,16 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 .backtest-item{background:#0c1425;border-radius:9px;padding:11px}
 .backtest-item strong{font-size:19px;display:block;margin-top:5px}
 .section-note{font-size:12px;color:#91a1bd;line-height:1.7;margin-top:8px}
-.single-ball{width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:15px auto;background:linear-gradient(145deg,#ffbd45,#e47717);color:#171717;font-size:42px;font-weight:bold;box-shadow:0 4px 15px #0007}
+.single-ball{width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:15px auto;background:linear-gradient(145deg,#ffbd45,#e47717);color:#171717;font-size:42px;font-weight:bold}
 .single-label{text-align:center;color:#ffd166;font-size:13px}
 .tag{display:inline-block;background:#263550;border-radius:6px;padding:4px 7px;margin:3px;font-size:11px;color:#bcd0ef}
+.v4-card{border-color:#8c692b}
+.v4-title{color:#ffd166}
 </style>
 </head>
 <body>
 
-<h1>极速时时彩复式预测 V3.0</h1>
+<h1>极速时时彩复式预测 V4.0</h1>
 
 <div class="card">
   <div class="row">
@@ -60,8 +61,26 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V4.0 -->
+<div class="card v4-card">
+  <h2 class="v4-title">复式 V4.0 增强预测</h2>
+  <div class="muted">目标期号：<span id="v4Issue">--</span></div>
+  <div class="section-note">V4.0 使用 Android 后台生成的独立预测数据，不会用 V3.0 号码代替。</div>
+
+  <div id="v4Prediction">
+    <div class="muted">等待 Android 后台生成 V4.0 预测</div>
+  </div>
+
+  <div class="stat">
+    <div><span class="muted">命中</span><strong class="win" id="v4Win">0</strong></div>
+    <div><span class="muted">未中</span><strong class="lose" id="v4Lose">0</strong></div>
+    <div><span class="muted">全中率</span><strong id="v4Rate">0%</strong></div>
+  </div>
+</div>
+
+<!-- V3.0 -->
 <div class="card">
-  <h2>前三预测（万位、千位、百位）</h2>
+  <h2>前三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueFirst">--</span></div>
   <div id="firstPrediction"></div>
   <div class="stat">
@@ -72,7 +91,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 </div>
 
 <div class="card">
-  <h2>中三预测（千位、百位、十位）</h2>
+  <h2>中三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueMiddle">--</span></div>
   <div id="middlePrediction"></div>
   <div class="stat">
@@ -83,7 +102,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 </div>
 
 <div class="card">
-  <h2>后三预测（百位、十位、个位）</h2>
+  <h2>后三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueLast">--</span></div>
   <div id="lastPrediction"></div>
   <div class="stat">
@@ -118,26 +137,21 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
     <span class="tag">100期长期</span>
     <span class="tag">动态遗漏</span>
     <span class="tag">位置共识</span>
-    <br>
-    开奖后，预测数字出现在五个开奖号码中的任意位置，就算命中。
+    <br>开奖后，预测数字出现在五个开奖号码中的任意位置，就算命中。
   </div>
   <div class="record">
     <strong>单码算法滚动回测</strong>
     <div class="muted" id="singleBacktestInfo" style="margin-top:7px">等待历史数据...</div>
     <div id="singleBacktestResults"></div>
   </div>
-  <div class="section-note">
-    回测逐期模拟，每一期只使用该期之前的数据。历史命中率不代表未来中奖概率。
-  </div>
+  <div class="section-note">回测逐期模拟，每一期只使用该期之前的数据。历史命中率不代表未来中奖概率。</div>
 </div>
 
 <div class="card">
   <h2>历史回测（复式 V3.0）</h2>
   <div class="muted" id="backtestInfo">正在分析历史数据...</div>
   <div id="backtestResults"></div>
-  <div class="section-note">
-    回测只使用每一期开奖之前的数据，不使用未来开奖结果。
-  </div>
+  <div class="section-note">回测只使用每一期开奖之前的数据，不使用未来开奖结果。</div>
 </div>
 
 <div class="card">
@@ -224,7 +238,6 @@ function saveLocal(){
   }
 }
 
-// Android 后台是实时预测的唯一生成来源
 function syncBackgroundData(){
   try{
     if(!hasAndroidBridge())return false;
@@ -248,7 +261,6 @@ function syncBackgroundData(){
         if(r&&r.issue)map.set(String(r.issue),r);
       });
 
-      // 后台同一期记录优先，确保号码和结算结果一致
       data.records.forEach(bg=>{
         if(!bg||!bg.issue)return;
         map.set(String(bg.issue),bg);
@@ -262,7 +274,6 @@ function syncBackgroundData(){
 
     if(changed)saveLocal();
     return true;
-
   }catch(e){
     console.log("后台数据同步失败：",e);
     return false;
@@ -342,7 +353,6 @@ function updateDrawCountdown(serverTime,drawTime){
 
   document.getElementById("drawTimeText").textContent=
     "下一期开奖时间："+drawTime;
-
   return true;
 }
 
@@ -440,7 +450,6 @@ function calculateScores(data,position){
 
     c100[n]++;
     last[n]=i;
-
     if(i>=Math.max(0,size-8))c8[n]++;
     if(i>=Math.max(0,size-10))c10[n]++;
     if(i>=Math.max(0,size-20))c20[n]++;
@@ -690,16 +699,10 @@ function chooseSingleNumber(data){
   return getSingleAnalysis(data).scores[0].number;
 }
 
-/*
- * 注意：网页端不再创建实时预测。
- * 实时预测必须由 Android PredictionEngine 生成并保存。
- */
-function createPredictions(){
-  return;
-}
+/* 网页不生成实时预测，实时预测由 Android 后台负责 */
+function createPredictions(){}
 
-// Android 端负责结算。
-// 只有在普通浏览器没有 AndroidBridge 时，才由网页本地结算。
+/* 网页模式结算；Android 模式由后台结算 */
 function settleRecords(){
   if(hasAndroidBridge())return;
 
@@ -709,18 +712,24 @@ function settleRecords(){
     const result=draws.find(d=>String(d.issue)===String(record.issue));
     if(!result)return;
 
-    SYSTEMS.forEach(sys=>{
-      const item=record.systems?.[sys.id];
-      if(!item||item.status!=="待开奖")return;
+    [record.systems,record.systemsV4].forEach(group=>{
+      if(!group)return;
 
-      const hit=sys.positions.every((pos,i)=>
-        item.numbers[i].includes(result.code[pos])
-      );
+      SYSTEMS.forEach(sys=>{
+        const item=group[sys.id];
+        if(!item||item.status!=="待开奖")return;
+        if(!Array.isArray(item.numbers)||item.numbers.length!==3)return;
 
-      item.status=hit?"中":"挂";
-      item.actual=sys.positions.map(pos=>result.code[pos]);
-      item.allActual=result.code;
-      changed=true;
+        const hit=sys.positions.every((pos,i)=>
+          Array.isArray(item.numbers[i])&&
+          item.numbers[i].includes(result.code[pos])
+        );
+
+        item.status=hit?"中":"挂";
+        item.actual=sys.positions.map(pos=>result.code[pos]);
+        item.allActual=result.code;
+        changed=true;
+      });
     });
 
     const single=record.singleCode;
@@ -734,6 +743,27 @@ function settleRecords(){
   });
 
   if(changed)saveLocal();
+}
+
+function updateGroupStats(groupKey,prefix){
+  let win=0,lose=0;
+
+  records.forEach(r=>{
+    const group=r[groupKey];
+    if(!group)return;
+
+    SYSTEMS.forEach(sys=>{
+      const status=group[sys.id]?.status;
+      if(status==="中")win++;
+      if(status==="挂")lose++;
+    });
+  });
+
+  const total=win+lose;
+  document.getElementById(prefix+"Win").textContent=win;
+  document.getElementById(prefix+"Lose").textContent=lose;
+  document.getElementById(prefix+"Rate").textContent=
+    total?(win/total*100).toFixed(1)+"%":"0%";
 }
 
 function updateStats(){
@@ -753,6 +783,8 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
+  updateGroupStats("systemsV4","v4");
+
   let singleWin=0,singleLose=0;
 
   records.forEach(r=>{
@@ -769,6 +801,44 @@ function updateStats(){
     total?(singleWin/total*100).toFixed(1)+"%":"0%";
 }
 
+function renderSystemItem(item,sys){
+  if(!item||!Array.isArray(item.numbers)){
+    return '<div class="muted">等待后台生成预测</div>';
+  }
+
+  let html="";
+
+  sys.positions.forEach((pos,i)=>{
+    const label=["万位","千位","百位","十位","个位"][pos];
+    const nums=Array.isArray(item.numbers[i])?item.numbers[i]:[];
+
+    html+='<div class="row"><strong>'+label+
+      '</strong><span class="muted">推荐7个号码</span></div>';
+    html+='<div class="numbers">';
+
+    nums.forEach(n=>{
+      const hit=item.actual&&item.actual[i]===n;
+      html+='<span class="num '+(hit?"hit":"selected")+'">'+n+'</span>';
+    });
+
+    html+='</div>';
+  });
+
+  const status=item.status||"待开奖";
+  const statusClass=status==="中"?"win":
+    status==="挂"?"lose":"pending";
+
+  html+='<div class="row small"><span>预测状态：<strong class="status '+
+    statusClass+'">'+status+'</strong></span>';
+
+  if(item.actual){
+    html+='<span>实际号码：'+item.actual.join(" / ")+'</span>';
+  }
+
+  html+='</div>';
+  return html;
+}
+
 function renderPrediction(sys){
   const target=records.find(r=>r.systems?.[sys.id]);
   const box=document.getElementById(sys.id+"Prediction");
@@ -781,38 +851,36 @@ function renderPrediction(sys){
     return;
   }
 
-  const item=target.systems[sys.id];
-  let html="";
-
-  sys.positions.forEach((pos,i)=>{
-    const label=["万位","千位","百位","十位","个位"][pos];
-
-    html+='<div class="row"><strong>'+label+
-      '</strong><span class="muted">推荐7个号码</span></div>';
-    html+='<div class="numbers">';
-
-    item.numbers[i].forEach(n=>{
-      const hit=item.actual&&item.actual[i]===n;
-      html+='<span class="num '+(hit?"hit":"selected")+'">'+n+'</span>';
-    });
-
-    html+='</div>';
-  });
-
-  const statusClass=item.status==="中"?"win":
-    item.status==="挂"?"lose":"pending";
-
-  html+='<div class="row small"><span>预测状态：<strong class="status '+
-    statusClass+'">'+item.status+'</strong></span>';
-
-  if(item.actual)html+='<span>实际号码：'+item.actual.join(" / ")+'</span>';
-  html+='</div>';
-
-  box.innerHTML=html;
+  box.innerHTML=renderSystemItem(target.systems[sys.id],sys);
 
   document.getElementById(
     "issue"+(sys.id==="first"?"First":sys.id==="middle"?"Middle":"Last")
   ).textContent=target.issue;
+}
+
+function renderV4(){
+  const target=records.find(r=>r.systemsV4);
+  const box=document.getElementById("v4Prediction");
+
+  if(!target){
+    document.getElementById("v4Issue").textContent="--";
+    box.innerHTML='<div class="muted">尚未读取到 V4.0 预测记录。请确认 Android 后台已生成 systemsV4。</div>';
+    return;
+  }
+
+  document.getElementById("v4Issue").textContent=target.issue;
+
+  let html="";
+
+  SYSTEMS.forEach(sys=>{
+    const item=target.systemsV4?.[sys.id];
+
+    html+='<div class="record"><strong class="v4-title">'+sys.name+'</strong>';
+    html+=renderSystemItem(item,sys);
+    html+='</div>';
+  });
+
+  box.innerHTML=html;
 }
 
 function renderSinglePrediction(){
@@ -854,16 +922,14 @@ function renderRecords(){
     let html='<div class="record"><strong>第 '+r.issue+' 期</strong>';
 
     if(r.singleCode){
-      const singleClass=r.singleCode.status==="中"?"win":
-        r.singleCode.status==="挂"?"lose":"pending";
+      const s=r.singleCode;
+      const cls=s.status==="中"?"win":s.status==="挂"?"lose":"pending";
 
-      html+='<div style="margin-top:6px">单码预测：';
-      html+='<strong>'+r.singleCode.number+'</strong>';
-      html+='　<span class="'+singleClass+'">'+r.singleCode.status+'</span>';
+      html+='<div style="margin-top:6px">V2.2 单码：';
+      html+='<strong>'+s.number+'</strong>　<span class="'+cls+'">'+
+        (s.status||"待开奖")+'</span>';
 
-      if(r.singleCode.actual){
-        html+='　<span class="small">开奖号：'+r.singleCode.actual.join("-")+'</span>';
-      }
+      if(s.actual)html+='　<span class="small">开奖号：'+s.actual.join("-")+'</span>';
       html+='</div>';
     }
 
@@ -874,9 +940,21 @@ function renderRecords(){
       const cls=item.status==="中"?"win":
         item.status==="挂"?"lose":"pending";
 
-      html+='<div style="margin-top:6px">'+sys.name+'：';
-      html+=item.numbers.map(a=>a.join("")).join(" / ");
-      html+='　<span class="'+cls+'">'+item.status+'</span></div>';
+      html+='<div style="margin-top:6px">V3.0 '+sys.name+'：';
+      html+=item.numbers.map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
+      html+='　<span class="'+cls+'">'+(item.status||"待开奖")+'</span></div>';
+    });
+
+    SYSTEMS.forEach(sys=>{
+      const item=r.systemsV4?.[sys.id];
+      if(!item)return;
+
+      const cls=item.status==="中"?"win":
+        item.status==="挂"?"lose":"pending";
+
+      html+='<div style="margin-top:6px" class="v4-title">V4.0 '+sys.name+'：';
+      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
+      html+='　<span class="'+cls+'">'+(item.status||"待开奖")+'</span></div>';
     });
 
     html+='</div>';
@@ -896,7 +974,7 @@ function renderHistory(){
   ).join("");
 }
 
-/* 复式历史滚动回测 */
+/* V3.0 历史滚动回测 */
 function runBacktest(){
   const box=document.getElementById("backtestResults");
   const info=document.getElementById("backtestInfo");
@@ -975,7 +1053,7 @@ function runBacktest(){
   box.innerHTML=html;
 }
 
-/* 单码滚动回测 */
+/* V2.2 单码滚动回测 */
 function runSingleBacktest(){
   const info=document.getElementById("singleBacktestInfo");
   const box=document.getElementById("singleBacktestResults");
@@ -1032,6 +1110,7 @@ function runSingleBacktest(){
 }
 
 function render(){
+  renderV4();
   SYSTEMS.forEach(renderPrediction);
   renderSinglePrediction();
   renderRecords();
@@ -1098,13 +1177,8 @@ async function loadData(){
 
     mergeDraws([{issue:current.issue,code:current.code}]);
 
-    // 从 Android 后台读取预测和结算结果
     syncBackgroundData();
-
-    // Android 模式不在网页端自行结算
     settleRecords();
-
-    // 再同步一次，获取后台可能已更新的记录
     syncBackgroundData();
 
     saveLocal();
@@ -1256,7 +1330,6 @@ loadData();
 
 setInterval(countdownTick,1000);
 
-// 定期同步 Android 后台数据
 setInterval(()=>{
   if(syncBackgroundData()){
     settleRecords();
