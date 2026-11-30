@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -40,6 +41,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 .tag{display:inline-block;background:#263550;border-radius:6px;padding:4px 7px;margin:3px;font-size:11px;color:#bcd0ef}
 .v4-card{border-color:#8c692b}
 .v4-title{color:#ffd166}
+.diagnostic{background:#0c1425;border-radius:8px;padding:10px;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -61,24 +63,24 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
-<!-- V4.0 -->
 <div class="card v4-card">
   <h2 class="v4-title">复式 V4.0 增强预测</h2>
   <div class="muted">目标期号：<span id="v4Issue">--</span></div>
-  <div class="section-note">V4.0 使用 Android 后台生成的独立预测数据，不会用 V3.0 号码代替。</div>
-
+  <div class="section-note">V4.0 使用 Android 后台生成的独立预测数据，不会使用 V3.0 号码代替。</div>
   <div id="v4Prediction">
     <div class="muted">等待 Android 后台生成 V4.0 预测</div>
   </div>
-
   <div class="stat">
-    <div><span class="muted">命中</span><strong class="win" id="v4Win">0</strong></div>
-    <div><span class="muted">未中</span><strong class="lose" id="v4Lose">0</strong></div>
+    <div><span class="muted">全中</span><strong class="win" id="v4Win">0</strong></div>
+    <div><span class="muted">未全中</span><strong class="lose" id="v4Lose">0</strong></div>
     <div><span class="muted">全中率</span><strong id="v4Rate">0%</strong></div>
+  </div>
+  <div class="diagnostic">
+    <strong class="v4-title">V4.0 数据检查</strong>
+    <div id="v4Diagnostic" class="muted">正在检查后台数据...</div>
   </div>
 </div>
 
-<!-- V3.0 -->
 <div class="card">
   <h2>前三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueFirst">--</span></div>
@@ -115,9 +117,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 <div class="card">
   <h2>下一期单码预测 V2.2</h2>
   <div class="muted">五个位置独立分析，再综合选择一个数字</div>
-  <div class="muted" style="text-align:center;margin-top:12px">
-    目标期号：<span id="singleIssue">--</span>
-  </div>
+  <div class="muted" style="text-align:center;margin-top:12px">目标期号：<span id="singleIssue">--</span></div>
   <div class="single-ball" id="singleNumber">--</div>
   <div class="single-label">本期唯一推荐号码</div>
   <div class="row small" style="margin-top:15px">
@@ -205,9 +205,10 @@ let nextDrawAt=0;
 let nextCheckAt=Date.now()+REFRESH_SECONDS*1000;
 let nextZeroCheckAt=0;
 let loading=false;
+let androidSyncAvailable=false;
 
 function hasAndroidBridge(){
-  return !!(window.AndroidBridge &&
+  return !!(window.AndroidBridge&&
     typeof AndroidBridge.getBackgroundData==="function");
 }
 
@@ -240,18 +241,22 @@ function saveLocal(){
 
 function syncBackgroundData(){
   try{
-    if(!hasAndroidBridge())return false;
+    if(!hasAndroidBridge()){
+      androidSyncAvailable=false;
+      return false;
+    }
 
     const raw=AndroidBridge.getBackgroundData();
-    if(!raw)return false;
+    if(!raw){
+      androidSyncAvailable=false;
+      return false;
+    }
 
     const data=JSON.parse(raw);
-    let changed=false;
+    androidSyncAvailable=true;
 
     if(Array.isArray(data.draws)){
-      const before=JSON.stringify(draws);
       mergeDraws(data.draws);
-      if(JSON.stringify(draws)!==before)changed=true;
     }
 
     if(Array.isArray(data.records)){
@@ -264,7 +269,6 @@ function syncBackgroundData(){
       data.records.forEach(bg=>{
         if(!bg||!bg.issue)return;
         map.set(String(bg.issue),bg);
-        changed=true;
       });
 
       records=Array.from(map.values())
@@ -272,10 +276,11 @@ function syncBackgroundData(){
         .slice(0,300);
     }
 
-    if(changed)saveLocal();
+    saveLocal();
     return true;
   }catch(e){
     console.log("后台数据同步失败：",e);
+    androidSyncAvailable=false;
     return false;
   }
 }
@@ -428,7 +433,7 @@ function mergeDraws(list){
     .slice(-500);
 }
 
-/* 复式 V3.0 */
+/* V3.0 复式算法 */
 function calculateScores(data,position){
   const list=data.slice(-100);
 
@@ -699,7 +704,7 @@ function chooseSingleNumber(data){
   return getSingleAnalysis(data).scores[0].number;
 }
 
-/* 网页不生成实时预测，实时预测由 Android 后台负责 */
+/* 实时预测由 Android 后台生成 */
 function createPredictions(){}
 
 /* 网页模式结算；Android 模式由后台结算 */
@@ -745,25 +750,33 @@ function settleRecords(){
   if(changed)saveLocal();
 }
 
-function updateGroupStats(groupKey,prefix){
-  let win=0,lose=0;
+/* V4.0 完整性检查 */
+function isCompleteV4(record){
+  const group=record&&record.systemsV4;
+  if(!group)return false;
 
-  records.forEach(r=>{
-    const group=r[groupKey];
-    if(!group)return;
+  return SYSTEMS.every(sys=>{
+    const item=group[sys.id];
 
-    SYSTEMS.forEach(sys=>{
-      const status=group[sys.id]?.status;
-      if(status==="中")win++;
-      if(status==="挂")lose++;
-    });
+    if(!item||!Array.isArray(item.numbers))return false;
+    if(item.numbers.length!==3)return false;
+
+    return item.numbers.every(nums=>
+      Array.isArray(nums)&&
+      nums.length===7&&
+      new Set(nums).size===7&&
+      nums.every(n=>Number.isInteger(n)&&n>=0&&n<=9)
+    );
   });
+}
 
-  const total=win+lose;
-  document.getElementById(prefix+"Win").textContent=win;
-  document.getElementById(prefix+"Lose").textContent=lose;
-  document.getElementById(prefix+"Rate").textContent=
-    total?(win/total*100).toFixed(1)+"%":"0%";
+function getV4TargetRecord(){
+  const targetIssue=String(nextIssue||getNextIssue(currentIssue)||"");
+  if(!targetIssue)return null;
+
+  return records.find(r=>
+    String(r.issue)===targetIssue&&isCompleteV4(r)
+  )||null;
 }
 
 function updateStats(){
@@ -783,7 +796,25 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  updateGroupStats("systemsV4","v4");
+  /* V4.0：一条记录的三组全部中，才计为全中 */
+  let v4Win=0,v4Lose=0;
+
+  records.filter(isCompleteV4).forEach(r=>{
+    const statuses=SYSTEMS.map(sys=>r.systemsV4[sys.id].status);
+
+    if(statuses.every(s=>s==="中")){
+      v4Win++;
+    }else if(statuses.some(s=>s==="挂")){
+      v4Lose++;
+    }
+  });
+
+  document.getElementById("v4Win").textContent=v4Win;
+  document.getElementById("v4Lose").textContent=v4Lose;
+
+  const v4Total=v4Win+v4Lose;
+  document.getElementById("v4Rate").textContent=
+    v4Total?(v4Win/v4Total*100).toFixed(1)+"%":"0%";
 
   let singleWin=0,singleLose=0;
 
@@ -858,29 +889,65 @@ function renderPrediction(sys){
   ).textContent=target.issue;
 }
 
+/* V4.0 只读取当前目标期完整记录 */
 function renderV4(){
-  const target=records.find(r=>r.systemsV4);
   const box=document.getElementById("v4Prediction");
+  const diagnostic=document.getElementById("v4Diagnostic");
+  const targetIssue=String(nextIssue||getNextIssue(currentIssue)||"");
+
+  document.getElementById("v4Issue").textContent=targetIssue||"--";
+
+  const allV4=records.filter(r=>r&&r.systemsV4);
+  const completeV4=records.filter(isCompleteV4);
+  const target=getV4TargetRecord();
 
   if(!target){
-    document.getElementById("v4Issue").textContent="--";
-    box.innerHTML='<div class="muted">尚未读取到 V4.0 预测记录。请确认 Android 后台已生成 systemsV4。</div>';
+    const existing=records.find(r=>String(r.issue)===targetIssue);
+    let reason="当前目标期尚未读取到完整 V4.0 预测。";
+
+    if(!androidSyncAvailable){
+      reason="当前页面没有连接到 Android 后台数据。请在 App 内打开此页面。";
+    }else if(existing&&!existing.systemsV4){
+      reason="当前目标期有预测记录，但没有 systemsV4 数据。";
+    }else if(existing&&existing.systemsV4){
+      reason="当前目标期存在 systemsV4，但三组号码不完整，或每个位置不是7个不同号码。";
+    }else{
+      reason="后台 records 中暂时没有当前目标期的 V4.0 记录。";
+    }
+
+    box.innerHTML='<div class="muted">'+reason+'</div>'+
+      '<div class="section-note">目标期号：'+(targetIssue||"--")+
+      '<br>完整 V4.0 历史记录：'+completeV4.length+
+      '<br>含有 systemsV4 的记录：'+allV4.length+
+      '</div>';
+
+    diagnostic.textContent=
+      "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+      "｜后台记录："+records.length+
+      "条｜含V4："+allV4.length+
+      "条｜完整V4："+completeV4.length+"条";
+
     return;
   }
-
-  document.getElementById("v4Issue").textContent=target.issue;
 
   let html="";
 
   SYSTEMS.forEach(sys=>{
-    const item=target.systemsV4?.[sys.id];
+    const item=target.systemsV4[sys.id];
 
-    html+='<div class="record"><strong class="v4-title">'+sys.name+'</strong>';
+    html+='<div class="record"><strong class="v4-title">'+
+      sys.name+'</strong>';
     html+=renderSystemItem(item,sys);
     html+='</div>';
   });
 
   box.innerHTML=html;
+
+  diagnostic.textContent=
+    "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+    "｜当前目标期："+target.issue+
+    "｜三组号码检查：全部完整"+
+    "｜V4历史完整记录："+completeV4.length+"条";
 }
 
 function renderSinglePrediction(){
@@ -900,7 +967,7 @@ function renderSinglePrediction(){
   document.getElementById("singleNumber").textContent=item.number;
 
   const status=document.getElementById("singleStatus");
-  status.textContent=item.status;
+  status.textContent=item.status||"待开奖";
   status.className=item.status==="中"?"win":
     item.status==="挂"?"lose":"pending";
 
@@ -941,7 +1008,7 @@ function renderRecords(){
         item.status==="挂"?"lose":"pending";
 
       html+='<div style="margin-top:6px">V3.0 '+sys.name+'：';
-      html+=item.numbers.map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
+      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
       html+='　<span class="'+cls+'">'+(item.status||"待开奖")+'</span></div>';
     });
 
@@ -1206,6 +1273,8 @@ async function loadData(){
 
 function manualRefresh(){
   nextCheckAt=Date.now()+REFRESH_SECONDS*1000;
+  syncBackgroundData();
+  render();
   loadData();
 }
 
@@ -1320,9 +1389,10 @@ function clearRecords(){
   records=[];
   saveLocal();
   render();
-  setMessage("预测记录已清空。");
+  setMessage("预测记录已清空。注意：Android后台原有记录不会因此删除。");
 }
 
+/* 页面启动 */
 loadLocal();
 syncBackgroundData();
 render();
