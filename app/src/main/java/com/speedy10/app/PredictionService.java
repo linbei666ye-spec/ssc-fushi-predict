@@ -1,3 +1,4 @@
+
 package com.speedy10.app;
 
 import android.app.Notification;
@@ -13,6 +14,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -23,7 +30,8 @@ public class PredictionService extends Service {
     private static final int NOTIFICATION_ID = 1001;
     private static final long CHECK_INTERVAL = 10_000;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler =
+            new Handler(Looper.getMainLooper());
 
     private ExecutorService executor;
 
@@ -33,6 +41,7 @@ public class PredictionService extends Service {
     private final Runnable checkRunnable = new Runnable() {
         @Override
         public void run() {
+
             if (!running) return;
 
             if (executor != null &&
@@ -42,20 +51,29 @@ public class PredictionService extends Service {
                 checking = true;
 
                 try {
+
                     executor.execute(() -> {
+
                         try {
                             checkPrediction();
+
                         } catch (Exception e) {
+
                             Log.e(TAG, "后台检查异常", e);
+
                             updateNotification(
                                     "后台检查失败：" + errorMessage(e)
                             );
+
                         } finally {
                             checking = false;
                         }
                     });
+
                 } catch (Exception e) {
+
                     checking = false;
+
                     updateNotification(
                             "后台任务启动失败：" + errorMessage(e)
                     );
@@ -88,6 +106,7 @@ public class PredictionService extends Service {
             int startId) {
 
         if (!running) {
+
             running = true;
 
             updateNotification(
@@ -100,6 +119,8 @@ public class PredictionService extends Service {
         return START_STICKY;
     }
 
+    // ---------------- 后台预测检查 ----------------
+
     private void checkPrediction() {
 
         Log.d(TAG, "开始执行后台预测检查");
@@ -107,9 +128,13 @@ public class PredictionService extends Service {
         String result;
 
         try {
+
             result = PredictionEngine.runWithResult(this);
+
         } catch (Exception e) {
+
             Log.e(TAG, "预测引擎调用异常", e);
+
             result = "失败：" + errorMessage(e);
         }
 
@@ -126,26 +151,61 @@ public class PredictionService extends Service {
             String numbers = prefs.getString("last_numbers", "");
             String nextIssue = prefs.getString("next_issue", "");
 
-            String checkTime = new java.text.SimpleDateFormat(
+            String checkTime = new SimpleDateFormat(
                     "HH:mm:ss",
-                    java.util.Locale.getDefault()
-            ).format(new java.util.Date());
+                    Locale.getDefault()
+            ).format(new Date());
+
+            // 检查当前目标期的V4和V5数据
+            JSONObject record = findRecord(prefs, nextIssue);
+
+            boolean v4Complete = record != null &&
+                    isCompleteSystem(
+                            record.optJSONObject("systemsV4")
+                    );
+
+            boolean v5Complete = record != null &&
+                    isCompleteSystem(
+                            record.optJSONObject("systemsV5")
+                    );
+
+            String v4Status = v4Complete
+                    ? "V4.0数据完整"
+                    : "V4.0数据不完整";
+
+            String v5Status = v5Complete
+                    ? "V5.0三组数据完整"
+                    : "V5.0数据不完整";
 
             String message =
                     "检查成功｜" + checkTime +
                     "\n最新开奖：第" + issue + "期" +
                     "\n开奖号码：" + formatNumbers(numbers) +
                     "\n预测目标：第" + nextIssue + "期" +
+                    "\n" + v4Status +
+                    "\n" + v5Status +
                     "\n" + result.substring(3);
 
-            prefs.edit()
-                    .putString("service_last_seen_issue", issue)
+            SharedPreferences.Editor editor = prefs.edit();
+
+            editor.putString("service_last_seen_issue", issue)
                     .putString(
                             "service_last_check_time",
                             String.valueOf(System.currentTimeMillis())
                     )
                     .putString("service_last_result", message)
-                    .apply();
+                    .putString("service_v4_status", v4Status)
+                    .putString("service_v5_status", v5Status);
+
+            if (v4Complete) {
+                editor.putString("service_v4_issue", nextIssue);
+            }
+
+            if (v5Complete) {
+                editor.putString("service_v5_issue", nextIssue);
+            }
+
+            editor.apply();
 
             updateNotification(message);
 
@@ -178,7 +238,99 @@ public class PredictionService extends Service {
         }
     }
 
+    // ---------------- 查找指定期号记录 ----------------
+
+    private JSONObject findRecord(
+            SharedPreferences prefs,
+            String issue) {
+
+        if (issue == null || issue.isEmpty()) {
+            return null;
+        }
+
+        try {
+
+            JSONArray records = new JSONArray(
+                    prefs.getString("records", "[]")
+            );
+
+            for (int i = 0; i < records.length(); i++) {
+
+                JSONObject record = records.optJSONObject(i);
+
+                if (record != null &&
+                        issue.equals(record.optString("issue"))) {
+
+                    return record;
+                }
+            }
+
+        } catch (Exception e) {
+
+            Log.e(TAG, "读取预测记录失败", e);
+        }
+
+        return null;
+    }
+
+    // ---------------- V4和V5完整性检查 ----------------
+
+    private boolean isCompleteSystem(JSONObject systems) {
+
+        if (systems == null) return false;
+
+        String[] names = {
+                "first", "middle", "last"
+        };
+
+        for (String name : names) {
+
+            JSONObject item = systems.optJSONObject(name);
+
+            if (item == null) return false;
+
+            JSONArray positions = item.optJSONArray("numbers");
+
+            if (positions == null ||
+                    positions.length() != 3) {
+                return false;
+            }
+
+            for (int p = 0; p < 3; p++) {
+
+                JSONArray selected = positions.optJSONArray(p);
+
+                if (selected == null ||
+                        selected.length() != 7) {
+                    return false;
+                }
+
+                boolean[] seen = new boolean[10];
+
+                for (int n = 0; n < selected.length(); n++) {
+
+                    int number = selected.optInt(n, -1);
+
+                    if (number < 0 || number > 9) {
+                        return false;
+                    }
+
+                    if (seen[number]) {
+                        return false;
+                    }
+
+                    seen[number] = true;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // ---------------- 格式化开奖号码 ----------------
+
     private String formatNumbers(String value) {
+
         if (value == null || value.trim().isEmpty()) {
             return "暂时没有号码";
         }
@@ -192,7 +344,10 @@ public class PredictionService extends Service {
         return value;
     }
 
+    // ---------------- 获取异常信息 ----------------
+
     private String errorMessage(Exception e) {
+
         String message = e.getMessage();
 
         if (message == null || message.trim().isEmpty()) {
@@ -202,22 +357,31 @@ public class PredictionService extends Service {
         return message;
     }
 
+    // ---------------- 启动前台通知 ----------------
+
     private void startServiceNotification() {
+
         Notification notification =
                 buildNotification("后台监控运行中，等待首次检查");
 
         if (Build.VERSION.SDK_INT >= 29) {
+
             startForeground(
                     NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             );
+
         } else {
+
             startForeground(NOTIFICATION_ID, notification);
         }
     }
 
+    // ---------------- 更新通知 ----------------
+
     private void updateNotification(String message) {
+
         NotificationManager manager =
                 getSystemService(NotificationManager.class);
 
@@ -230,11 +394,15 @@ public class PredictionService extends Service {
     }
 
     private Notification buildNotification(String message) {
+
         Notification.Builder builder;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
             builder = new Notification.Builder(this, CHANNEL_ID);
+
         } else {
+
             builder = new Notification.Builder(this);
         }
 
@@ -252,7 +420,10 @@ public class PredictionService extends Service {
         return builder.build();
     }
 
+    // ---------------- 创建通知频道 ----------------
+
     private void createNotificationChannel() {
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 
             NotificationChannel channel =
@@ -275,6 +446,8 @@ public class PredictionService extends Service {
         }
     }
 
+    // ---------------- Android前台服务超时处理 ----------------
+
     @Override
     public void onTimeout(
             int startId,
@@ -287,20 +460,27 @@ public class PredictionService extends Service {
         );
 
         running = false;
+
         handler.removeCallbacks(checkRunnable);
 
         stopForeground(STOP_FOREGROUND_REMOVE);
+
         stopSelf();
     }
 
+    // ---------------- 服务销毁 ----------------
+
     @Override
     public void onDestroy() {
+
         running = false;
 
         handler.removeCallbacks(checkRunnable);
 
         if (executor != null) {
+
             executor.shutdownNow();
+
             executor = null;
         }
 
