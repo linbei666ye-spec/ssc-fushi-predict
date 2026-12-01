@@ -1,9 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>极速时时彩复式预测 V4.0</title>
+<title>极速时时彩复式预测 V5.0</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1020;color:#e8edf8;font-family:Arial,"Microsoft YaHei",sans-serif;padding:14px}
@@ -41,11 +42,17 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 .v4-card{border-color:#8c692b}
 .v4-title{color:#ffd166}
 .diagnostic{background:#0c1425;border-radius:8px;padding:10px;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
+.v5-card{border:1px solid #168b72;background:linear-gradient(145deg,#142b31,#151e32)}
+.v5-title{color:#53e0b4}
+.v5-system{border-top:1px solid #28504d;padding:12px 0}
+.v5-position{font-size:13px;color:#c6d9e7}
+.v5-badge{display:inline-block;background:#174b43;color:#71f0c9;border-radius:6px;padding:4px 8px;font-size:11px;margin-left:5px}
+.v5-diagnostic{background:#0c1425;border-radius:8px;padding:10px;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 
-<h1>极速时时彩复式预测 V4.0</h1>
+<h1>极速时时彩复式预测 V5.0</h1>
 
 <div class="card">
   <div class="row">
@@ -62,6 +69,57 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V5.0 独立走势七码版 -->
+<div class="card v5-card">
+  <div class="row">
+    <h2 class="v5-title">复式 V5.0 走势七码版</h2>
+    <span class="v5-badge">独立系统</span>
+  </div>
+  <div class="muted">目标期号：<span id="v5Issue">--</span></div>
+  <div class="section-note">
+    使用最近最多100期历史数据，结合10、15、20、25、30、35……100期多个窗口的号码频率、走势变化和分段稳定性进行分析。每个位置独立推荐7个号码。
+  </div>
+  <div id="v5Prediction">
+    <div class="muted">等待 Android 后台生成 V5.0 预测</div>
+  </div>
+
+  <div class="record">
+    <strong class="v5-title">前三 V5.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v5firstWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v5firstLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v5firstRate">0%</strong></div>
+    </div>
+  </div>
+
+  <div class="record">
+    <strong class="v5-title">中三 V5.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v5middleWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v5middleLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v5middleRate">0%</strong></div>
+    </div>
+  </div>
+
+  <div class="record">
+    <strong class="v5-title">后三 V5.0 统计</strong>
+    <div class="stat">
+      <div><span class="muted">命中</span><strong class="win" id="v5lastWin">0</strong></div>
+      <div><span class="muted">未中</span><strong class="lose" id="v5lastLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="v5lastRate">0%</strong></div>
+    </div>
+  </div>
+
+  <div class="v5-diagnostic">
+    <strong class="v5-title">V5.0 数据检查</strong>
+    <div id="v5Diagnostic" class="muted">正在检查后台 V5.0 数据...</div>
+  </div>
+  <div class="section-note">
+    结算规则：每组三个位置全部命中才显示绿色「中」，任何一个位置未命中就显示红色「挂」。待开奖不计入命中率。
+  </div>
+</div>
+
+<!-- V4.0 -->
 <div class="card v4-card">
   <h2 class="v4-title">复式 V4.0 增强预测</h2>
   <div class="muted">目标期号：<span id="v4Issue">--</span></div>
@@ -103,6 +161,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V3.0 -->
 <div class="card">
   <h2>前三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueFirst">--</span></div>
@@ -136,6 +195,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V2.2 -->
 <div class="card">
   <h2>下一期单码预测 V2.2</h2>
   <div class="muted">五个位置独立分析，再综合选择一个数字</div>
@@ -739,7 +799,7 @@ function settleRecords(){
     const result=draws.find(d=>String(d.issue)===String(record.issue));
     if(!result)return;
 
-    [record.systems,record.systemsV4].forEach(group=>{
+    [record.systems,record.systemsV4,record.systemsV5].forEach(group=>{
       if(!group)return;
 
       SYSTEMS.forEach(sys=>{
@@ -754,7 +814,7 @@ function settleRecords(){
 
         item.status=hit?"中":"挂";
         item.actual=sys.positions.map(pos=>result.code[pos]);
-        item.allActual=result.code;
+        item.allActual=result.code.slice();
         changed=true;
       });
     });
@@ -801,6 +861,35 @@ function getV4TargetRecord(){
   )||null;
 }
 
+/* V5.0 完整性检查：与 V4.0 完全独立 */
+function isCompleteV5(record){
+  const group=record&&record.systemsV5;
+  if(!group)return false;
+
+  return SYSTEMS.every(sys=>{
+    const item=group[sys.id];
+
+    if(!item||!Array.isArray(item.numbers))return false;
+    if(item.numbers.length!==3)return false;
+
+    return item.numbers.every(nums=>
+      Array.isArray(nums)&&
+      nums.length===7&&
+      new Set(nums).size===7&&
+      nums.every(n=>Number.isInteger(n)&&n>=0&&n<=9)
+    );
+  });
+}
+
+function getV5TargetRecord(){
+  const targetIssue=String(nextIssue||getNextIssue(currentIssue)||"");
+  if(!targetIssue)return null;
+
+  return records.find(r=>
+    String(r.issue)===targetIssue&&isCompleteV5(r)
+  )||null;
+}
+
 function updateStats(){
   SYSTEMS.forEach(sys=>{
     let win=0,lose=0;
@@ -818,7 +907,7 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  /* V4.0：前三、中三、后三分别统计各自的命中率 */
+  /* V4.0 统计 */
   const completeV4Records=records.filter(isCompleteV4);
 
   SYSTEMS.forEach(sys=>{
@@ -826,16 +915,33 @@ function updateStats(){
 
     completeV4Records.forEach(r=>{
       const status=r.systemsV4?.[sys.id]?.status;
-
       if(status==="中")win++;
       if(status==="挂")lose++;
     });
 
     const total=win+lose;
-
     document.getElementById("v4"+sys.id+"Win").textContent=win;
     document.getElementById("v4"+sys.id+"Lose").textContent=lose;
     document.getElementById("v4"+sys.id+"Rate").textContent=
+      total?(win/total*100).toFixed(1)+"%":"0%";
+  });
+
+  /* V5.0 独立统计，只统计完整 systemsV5 记录 */
+  const completeV5Records=records.filter(isCompleteV5);
+
+  SYSTEMS.forEach(sys=>{
+    let win=0,lose=0;
+
+    completeV5Records.forEach(r=>{
+      const status=r.systemsV5?.[sys.id]?.status;
+      if(status==="中")win++;
+      if(status==="挂")lose++;
+    });
+
+    const total=win+lose;
+    document.getElementById("v5"+sys.id+"Win").textContent=win;
+    document.getElementById("v5"+sys.id+"Lose").textContent=lose;
+    document.getElementById("v5"+sys.id+"Rate").textContent=
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
@@ -973,6 +1079,70 @@ function renderV4(){
     "｜V4历史完整记录："+completeV4.length+"条";
 }
 
+/* V5.0 独立显示，不使用其他版本号码代替 */
+function renderV5(){
+  const box=document.getElementById("v5Prediction");
+  const diagnostic=document.getElementById("v5Diagnostic");
+  const targetIssue=String(nextIssue||getNextIssue(currentIssue)||"");
+
+  document.getElementById("v5Issue").textContent=targetIssue||"--";
+
+  const allV5=records.filter(r=>r&&r.systemsV5);
+  const completeV5=records.filter(isCompleteV5);
+  const target=getV5TargetRecord();
+
+  if(!target){
+    const existing=records.find(r=>String(r.issue)===targetIssue);
+    let reason="当前目标期尚未读取到完整 V5.0 预测。";
+
+    if(!androidSyncAvailable){
+      reason="当前页面没有连接到 Android 后台数据。请在 App 内打开此页面。";
+    }else if(existing&&!existing.systemsV5){
+      reason="当前目标期记录中没有 systemsV5 数据。";
+    }else if(existing&&existing.systemsV5){
+      reason="当前目标期存在 systemsV5，但三组号码不完整，或每个位置不是7个不同号码。";
+    }else{
+      reason="后台暂时没有当前目标期的 V5.0 记录，请检查 Android 后台是否已生成 systemsV5。";
+    }
+
+    box.innerHTML='<div class="muted">'+reason+'</div>'+
+      '<div class="section-note">目标期号：'+(targetIssue||"--")+
+      '<br>含 systemsV5 的记录：'+allV5.length+
+      '<br>完整 V5.0 记录：'+completeV5.length+
+      '</div>';
+
+    diagnostic.textContent=
+      "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+      "｜后台记录："+records.length+
+      "条｜含V5："+allV5.length+
+      "条｜完整V5："+completeV5.length+"条";
+
+    return;
+  }
+
+  let html="";
+
+  SYSTEMS.forEach(sys=>{
+    const item=target.systemsV5[sys.id];
+
+    html+='<div class="v5-system"><div class="row">';
+    html+='<strong class="v5-title">'+sys.name+'</strong>';
+    html+='<span class="muted">三个位置各选7码</span>';
+    html+='</div>';
+    html+=renderSystemItem(item,sys);
+    html+='</div>';
+  });
+
+  box.innerHTML=html;
+
+  diagnostic.textContent=
+    "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+    "｜当前目标期："+target.issue+
+    "｜前三、中三、后三：完整"+
+    "｜每个位置：7个不同号码"+
+    "｜V5历史完整记录："+completeV5.length+"条";
+}
+
 function renderSinglePrediction(){
   const target=records.find(r=>r.singleCode);
 
@@ -1043,6 +1213,18 @@ function renderRecords(){
         item.status==="挂"?"lose":"pending";
 
       html+='<div style="margin-top:6px" class="v4-title">V4.0 '+sys.name+'：';
+      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
+      html+='　<span class="'+cls+'">'+(item.status||"待开奖")+'</span></div>';
+    });
+
+    SYSTEMS.forEach(sys=>{
+      const item=r.systemsV5?.[sys.id];
+      if(!item)return;
+
+      const cls=item.status==="中"?"win":
+        item.status==="挂"?"lose":"pending";
+
+      html+='<div style="margin-top:6px" class="v5-title">V5.0 '+sys.name+'：';
       html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.join(""):"").join(" / ");
       html+='　<span class="'+cls+'">'+(item.status||"待开奖")+'</span></div>';
     });
@@ -1200,6 +1382,7 @@ function runSingleBacktest(){
 }
 
 function render(){
+  renderV5();
   renderV4();
   SYSTEMS.forEach(renderPrediction);
   renderSinglePrediction();
