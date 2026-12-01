@@ -48,7 +48,8 @@ public class MainActivity extends Activity {
     private static final String PAGE_URL =
         "https://linbei666ye-spec.github.io/ssc-fushi-predict/";
 
-    // Android 与网页之间的数据桥接
+    // ---------------- Android与网页数据桥接 ----------------
+
     public class AndroidBridge {
 
         @JavascriptInterface
@@ -65,26 +66,25 @@ public class MainActivity extends Activity {
         public String getBackgroundData() {
 
             try {
+
                 SharedPreferences prefs =
                     getSharedPreferences(
                         "speedy10_data",
                         MODE_PRIVATE
                     );
 
-                String drawsText =
-                    prefs.getString("draws", "[]");
+                JSONArray draws = new JSONArray(
+                    prefs.getString("draws", "[]")
+                );
 
-                String recordsText =
-                    prefs.getString("records", "[]");
-
-                JSONArray draws =
-                    new JSONArray(drawsText);
-
-                JSONArray records =
-                    new JSONArray(recordsText);
+                JSONArray records = new JSONArray(
+                    prefs.getString("records", "[]")
+                );
 
                 int v4Count = 0;
+                int v5Count = 0;
 
+                // 统计独立预测记录
                 for (int i = 0; i < records.length(); i++) {
 
                     JSONObject record =
@@ -97,23 +97,36 @@ public class MainActivity extends Activity {
                     JSONObject systemsV4 =
                         record.optJSONObject("systemsV4");
 
+                    JSONObject systemsV5 =
+                        record.optJSONObject("systemsV5");
+
                     if (systemsV4 != null) {
                         v4Count++;
+                    }
+
+                    if (systemsV5 != null) {
+                        v5Count++;
                     }
                 }
 
                 JSONObject data = new JSONObject();
 
+                // 桥接状态
                 data.put("bridge_connected", true);
                 data.put("bridge_status", "CONNECTED");
 
+                // 开奖和预测记录
                 data.put("draws", draws);
                 data.put("records", records);
 
                 data.put("draws_count", draws.length());
                 data.put("records_count", records.length());
-                data.put("v4_records_count", v4Count);
 
+                // 各版本记录数量
+                data.put("v4_records_count", v4Count);
+                data.put("v5_records_count", v5Count);
+
+                // 最新开奖信息
                 data.put(
                     "last_issue",
                     prefs.getString("last_issue", "")
@@ -134,22 +147,118 @@ public class MainActivity extends Activity {
                     prefs.getLong("last_update", 0)
                 );
 
+                // 前台服务状态
                 data.put(
                     "service_last_result",
                     prefs.getString("service_last_result", "")
                 );
 
                 data.put(
-                    "worker_last_result",
-                    prefs.getString("worker_last_result", "")
+                    "service_last_seen_issue",
+                    prefs.getString("service_last_seen_issue", "")
+                );
+
+                data.put(
+                    "service_last_check_time",
+                    prefs.getString("service_last_check_time", "")
+                );
+
+                data.put(
+                    "service_v4_status",
+                    prefs.getString("service_v4_status", "")
+                );
+
+                data.put(
+                    "service_v5_status",
+                    prefs.getString("service_v5_status", "")
+                );
+
+                data.put(
+                    "service_v4_issue",
+                    prefs.getString("service_v4_issue", "")
+                );
+
+                data.put(
+                    "service_v5_issue",
+                    prefs.getString("service_v5_issue", "")
+                );
+
+                // WorkManager后台任务状态
+                data.put(
+                    "worker_status",
+                    prefs.getString("worker_status", "")
+                );
+
+                data.put(
+                    "worker_last_run",
+                    prefs.getString("worker_last_run", "")
+                );
+
+                data.put(
+                    "worker_last_success",
+                    prefs.getString("worker_last_success", "")
+                );
+
+                data.put(
+                    "worker_last_issue",
+                    prefs.getString("worker_last_issue", "")
+                );
+
+                data.put(
+                    "worker_last_error",
+                    prefs.getString("worker_last_error", "")
+                );
+
+                data.put(
+                    "worker_engine_result",
+                    prefs.getString("worker_engine_result", "")
+                );
+
+                data.put(
+                    "worker_v4_status",
+                    prefs.getString("worker_v4_status", "")
+                );
+
+                data.put(
+                    "worker_v4_issue",
+                    prefs.getString("worker_v4_issue", "")
+                );
+
+                data.put(
+                    "worker_v5_status",
+                    prefs.getString("worker_v5_status", "")
+                );
+
+                data.put(
+                    "worker_v5_issue",
+                    prefs.getString("worker_v5_issue", "")
+                );
+
+                data.put(
+                    "worker_notification_status",
+                    prefs.getString("worker_notification_status", "")
+                );
+
+                data.put(
+                    "worker_notification_issue",
+                    prefs.getString("worker_notification_issue", "")
+                );
+
+                data.put(
+                    "worker_run_count",
+                    prefs.getInt("worker_run_count", 0)
                 );
 
                 Log.i(
                     TAG,
-                    "后台数据读取成功：记录 "
+                    "后台数据读取成功：开奖 "
+                    + draws.length()
+                    + " 条，预测 "
                     + records.length()
                     + " 条，V4 "
                     + v4Count
+                    + " 条，V5 "
+                    + v5Count
                     + " 条"
                 );
 
@@ -164,6 +273,7 @@ public class MainActivity extends Activity {
                 );
 
                 try {
+
                     JSONObject error = new JSONObject();
 
                     error.put("bridge_connected", true);
@@ -173,11 +283,14 @@ public class MainActivity extends Activity {
                     return error.toString();
 
                 } catch (Exception ignored) {
+
                     return "{}";
                 }
             }
         }
     }
+
+    // ---------------- Activity启动 ----------------
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -190,6 +303,7 @@ public class MainActivity extends Activity {
         startPredictionService();
 
         createErrorLayout();
+
         createWebView();
 
         setContentView(webView);
@@ -197,7 +311,8 @@ public class MainActivity extends Activity {
         webView.loadUrl(PAGE_URL);
     }
 
-    // 启动后台预测服务
+    // ---------------- 启动后台预测服务 ----------------
+
     private void startPredictionService() {
 
         Intent serviceIntent =
@@ -206,8 +321,11 @@ public class MainActivity extends Activity {
         try {
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
                 startForegroundService(serviceIntent);
+
             } else {
+
                 startService(serviceIntent);
             }
 
@@ -221,7 +339,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    // WorkManager 定时任务
+    // ---------------- WorkManager定时任务 ----------------
+
     private void scheduleBackgroundWork() {
 
         Constraints constraints =
@@ -246,7 +365,8 @@ public class MainActivity extends Activity {
             );
     }
 
-    // 创建 WebView
+    // ---------------- 创建WebView ----------------
+
     private void createWebView() {
 
         webView = new WebView(this);
@@ -267,7 +387,7 @@ public class MainActivity extends Activity {
         settings.setLoadsImagesAutomatically(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
 
-        // 注册 Android 数据接口
+        // 注册Android数据接口
         webView.addJavascriptInterface(
             new AndroidBridge(),
             "AndroidBridge"
@@ -299,7 +419,6 @@ public class MainActivity extends Activity {
                 errorLayout.setVisibility(View.GONE);
                 webView.setVisibility(View.VISIBLE);
 
-                // 检查 Android 桥接接口是否可以调用
                 view.evaluateJavascript(
                     "(function(){"
                     + "if(window.AndroidBridge"
@@ -334,50 +453,70 @@ public class MainActivity extends Activity {
         });
     }
 
-    // 错误页面
+    // ---------------- 错误页面 ----------------
+
     private void createErrorLayout() {
 
         errorLayout = new LinearLayout(this);
-        errorLayout.setOrientation(LinearLayout.VERTICAL);
+
+        errorLayout.setOrientation(
+            LinearLayout.VERTICAL
+        );
+
         errorLayout.setGravity(Gravity.CENTER);
+
         errorLayout.setPadding(40, 40, 40, 40);
+
         errorLayout.setBackgroundColor(Color.WHITE);
 
         errorText = new TextView(this);
+
         errorText.setTextColor(Color.BLACK);
+
         errorText.setTextSize(16);
+
         errorText.setGravity(Gravity.CENTER);
+
         errorText.setText("网页加载失败");
 
         Button retryButton = new Button(this);
+
         retryButton.setText("重新加载");
 
         retryButton.setOnClickListener(v -> {
 
             errorLayout.setVisibility(View.GONE);
+
             webView.setVisibility(View.VISIBLE);
 
             webView.clearCache(true);
+
             webView.loadUrl(PAGE_URL);
         });
 
         errorLayout.addView(errorText);
+
         errorLayout.addView(retryButton);
     }
 
     private void showError(String message) {
 
         errorText.setText(message);
+
         webView.setVisibility(View.GONE);
 
         if (errorLayout.getParent() == null) {
+
             setContentView(errorLayout);
+
         } else {
+
             errorLayout.setVisibility(View.VISIBLE);
         }
     }
 
-    // 通知权限
+    // ---------------- 通知权限 ----------------
+
     private void requestNotificationPermission() {
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -396,6 +535,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------- 返回键 ----------------
+
     @Override
     public void onBackPressed() {
 
@@ -406,15 +547,20 @@ public class MainActivity extends Activity {
             webView.goBack();
 
         } else {
+
             super.onBackPressed();
         }
     }
+
+    // ---------------- Activity销毁 ----------------
 
     @Override
     protected void onDestroy() {
 
         if (webView != null) {
+
             webView.destroy();
+
             webView = null;
         }
 
