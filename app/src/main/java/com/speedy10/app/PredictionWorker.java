@@ -59,11 +59,9 @@ public class PredictionWorker extends Worker {
 
         try {
 
-            // 记录执行前的开奖期号
             String oldIssue = prefs.getString("last_issue", "");
 
             // 调用统一预测引擎
-            // 引擎内部已经加入同步锁
             String engineResult =
                 PredictionEngine.runWithResult(context);
 
@@ -71,7 +69,6 @@ public class PredictionWorker extends Worker {
                 .putString("worker_engine_result", engineResult)
                 .commit();
 
-            // 检查引擎是否执行成功
             if (engineResult == null ||
                 !engineResult.startsWith("成功：")) {
 
@@ -84,7 +81,7 @@ public class PredictionWorker extends Worker {
                 return Result.retry();
             }
 
-            // 重新读取最新保存的数据
+            // 重新读取最新数据
             String newIssue = prefs.getString("last_issue", "");
             String targetIssue = prefs.getString("next_issue", "");
 
@@ -98,42 +95,72 @@ public class PredictionWorker extends Worker {
             }
 
             // 查找目标期记录
-            JSONObject v4Record = findRecord(
-                prefs, targetIssue
-            );
+            JSONObject record = findRecord(prefs, targetIssue);
 
-            // 检查V4.0是否真正完整
-            if (v4Record == null ||
-                !isCompleteV4(
-                    v4Record.optJSONObject("systemsV4"))) {
+            if (record == null) {
 
                 String error =
-                    "引擎运行成功，但目标期 " + targetIssue
-                    + " 没有完整的V4.0预测数据";
+                    "没有找到目标期预测记录：" + targetIssue;
 
                 saveFailure(prefs, error);
-
-                Log.e(TAG, error);
 
                 return Result.retry();
             }
 
-            // 保存成功状态
+            // 检查V4.0
+            boolean v4Complete = isCompleteSystem(
+                record.optJSONObject("systemsV4")
+            );
+
+            if (!v4Complete) {
+
+                String error =
+                    "目标期 " + targetIssue +
+                    " 的V4.0预测数据不完整";
+
+                saveFailure(prefs, error);
+
+                return Result.retry();
+            }
+
+            // 检查V5.0
+            boolean v5Complete = isCompleteSystem(
+                record.optJSONObject("systemsV5")
+            );
+
+            if (!v5Complete) {
+
+                String error =
+                    "目标期 " + targetIssue +
+                    " 的V5.0预测数据不完整";
+
+                saveFailure(prefs, error);
+
+                return Result.retry();
+            }
+
+            // 两个版本都完整才算成功
             String successTime = getCurrentTime();
 
             prefs.edit()
                 .putString("worker_status", "运行成功")
                 .putString("worker_last_success", successTime)
                 .putString("worker_last_issue", newIssue)
+
                 .putString("worker_v4_issue", targetIssue)
                 .putString("worker_v4_status", "V4.0数据完整")
+
+                .putString("worker_v5_issue", targetIssue)
+                .putString("worker_v5_status", "V5.0三组数据完整")
+
                 .putString("worker_last_error", "")
                 .commit();
 
             Log.i(TAG, "后台预测成功：" + engineResult);
             Log.i(TAG, "V4.0目标期：" + targetIssue);
+            Log.i(TAG, "V5.0目标期：" + targetIssue);
 
-            // 检测是否出现新一期开奖
+            // 检测新开奖
             if (!oldIssue.isEmpty()
                 && !newIssue.isEmpty()
                 && !oldIssue.equals(newIssue)) {
@@ -213,9 +240,9 @@ public class PredictionWorker extends Worker {
         return null;
     }
 
-    // ---------------- V4.0完整性检查 ----------------
+    // ---------------- V4.0和V5.0统一完整性检查 ----------------
 
-    private boolean isCompleteV4(JSONObject systems) {
+    private boolean isCompleteSystem(JSONObject systems) {
 
         if (systems == null) return false;
 
@@ -236,12 +263,10 @@ public class PredictionWorker extends Worker {
                 return false;
             }
 
-            // 每个系统必须有三个位置
             for (int p = 0; p < 3; p++) {
 
                 JSONArray selected = positions.optJSONArray(p);
 
-                // 每个位置必须有七个号码
                 if (selected == null ||
                     selected.length() != 7) {
                     return false;
@@ -257,8 +282,9 @@ public class PredictionWorker extends Worker {
                         return false;
                     }
 
-                    // 检查号码不能重复
-                    if (seen[number]) return false;
+                    if (seen[number]) {
+                        return false;
+                    }
 
                     seen[number] = true;
                 }
@@ -280,6 +306,7 @@ public class PredictionWorker extends Worker {
             .putString("worker_last_error", error)
             .putString("worker_failure_time", getCurrentTime())
             .putString("worker_v4_status", "V4.0检查未通过")
+            .putString("worker_v5_status", "V5.0检查未通过")
             .commit();
     }
 
