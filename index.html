@@ -48,6 +48,11 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
 .v5-position{font-size:13px;color:#c6d9e7}
 .v5-badge{display:inline-block;background:#174b43;color:#71f0c9;border-radius:6px;padding:4px 8px;font-size:11px;margin-left:5px}
 .v5-diagnostic{background:#0c1425;border-radius:8px;padding:10px;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
+.random-card{border:1px solid #8b62c7;background:linear-gradient(145deg,#241b38,#151e32)}
+.random-title{color:#c9a4ff}
+.random-badge{display:inline-block;background:#49316d;color:#e2caff;border-radius:6px;padding:4px 8px;font-size:11px}
+.random-system{border-top:1px solid #493765;padding:12px 0}
+.random-diagnostic{background:#0c1425;border-radius:8px;padding:10px;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -69,6 +74,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V5.0 -->
 <div class="card v5-card">
   <div class="row">
     <h2 class="v5-title">复式 V5.0 走势七码版</h2>
@@ -76,7 +82,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
   <div class="muted">目标期号：<span id="v5Issue">--</span></div>
   <div class="section-note">
-    使用最近最多100期历史数据，结合10、15、20、25、30、35……100期多个窗口的号码频率、走势变化和分段稳定性进行分析。每个位置独立推荐7个号码。
+    使用最近最多100期历史数据，结合多个窗口的号码频率、走势变化和分段稳定性进行分析。每个位置独立推荐7个号码。
   </div>
   <div id="v5Prediction"><div class="muted">等待 Android 后台生成 V5.0 预测</div></div>
 
@@ -113,6 +119,54 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- 新增：独立随机预测 -->
+<div class="card random-card">
+  <div class="row">
+    <h2 class="random-title">独立随机预测系统</h2>
+    <span class="random-badge">随机独立版</span>
+  </div>
+  <div class="muted">目标期号：<span id="randomIssue">--</span></div>
+  <div class="section-note">
+    本系统由 Android 后台独立随机生成。前三、中三、后三分别生成，每个位置随机选择7个不同号码。不会调用或替换 V3.0、V4.0、V5.0 的号码。
+  </div>
+  <div id="randomPrediction">
+    <div class="muted">等待 Android 后台生成随机预测</div>
+  </div>
+
+  <div class="record">
+    <strong class="random-title">前三 随机预测统计</strong>
+    <div class="stat">
+      <div><span class="muted">中</span><strong class="win" id="randomfirstWin">0</strong></div>
+      <div><span class="muted">挂</span><strong class="lose" id="randomfirstLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="randomfirstRate">0%</strong></div>
+    </div>
+  </div>
+  <div class="record">
+    <strong class="random-title">中三 随机预测统计</strong>
+    <div class="stat">
+      <div><span class="muted">中</span><strong class="win" id="randommiddleWin">0</strong></div>
+      <div><span class="muted">挂</span><strong class="lose" id="randommiddleLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="randommiddleRate">0%</strong></div>
+    </div>
+  </div>
+  <div class="record">
+    <strong class="random-title">后三 随机预测统计</strong>
+    <div class="stat">
+      <div><span class="muted">中</span><strong class="win" id="randomlastWin">0</strong></div>
+      <div><span class="muted">挂</span><strong class="lose" id="randomlastLose">0</strong></div>
+      <div><span class="muted">命中率</span><strong id="randomlastRate">0%</strong></div>
+    </div>
+  </div>
+  <div class="random-diagnostic">
+    <strong class="random-title">随机系统数据检查</strong>
+    <div id="randomDiagnostic" class="muted">正在检查后台随机数据...</div>
+  </div>
+  <div class="section-note">
+    结算规则：每组的三个位置全部命中才显示「中」，只要一个位置未命中就显示「挂」。随机预测独立统计，不计入其他版本。
+  </div>
+</div>
+
+<!-- V4.0 -->
 <div class="card v4-card">
   <h2 class="v4-title">复式 V4.0 增强预测</h2>
   <div class="muted">目标期号：<span id="v4Issue">--</span></div>
@@ -148,6 +202,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V3.0 -->
 <div class="card">
   <h2>前三预测（V3.0）</h2>
   <div class="muted">目标期号：<span id="issueFirst">--</span></div>
@@ -181,6 +236,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
+<!-- V2.2 -->
 <div class="card">
   <h2>下一期单码预测 V2.2</h2>
   <div class="muted">五个位置独立分析，再综合选择一个数字</div>
@@ -343,11 +399,11 @@ function mergeRecords(list){
     .slice(0,300);
 }
 
-/* 合并同一期记录，避免后台不完整字段覆盖已有数据 */
+/* 合并同一期记录，防止后台数据覆盖已结算状态 */
 function mergeRecordObjects(oldRecord,newRecord){
   const result={...oldRecord,...newRecord};
 
-  ["systems","systemsV4","systemsV5","singleCode"].forEach(key=>{
+  ["systems","systemsV4","systemsV5","systemsRandom","singleCode"].forEach(key=>{
     const oldValue=oldRecord[key];
     const newValue=newRecord[key];
 
@@ -368,7 +424,6 @@ function mergeRecordObjects(oldRecord,newRecord){
           if(oldItem&&newItem){
             result[key][sys.id]={...oldItem,...newItem};
 
-            /* 已经结算的历史状态不被待开奖数据覆盖 */
             if(oldItem.status==="中"||oldItem.status==="挂"){
               result[key][sys.id]={
                 ...result[key][sys.id],
@@ -399,37 +454,19 @@ function syncBackgroundData(){
 
     const raw=window.AndroidBridge.getBackgroundData();
 
-    if(!raw){
-      throw new Error("Android没有返回后台数据");
-    }
+    if(!raw)throw new Error("Android没有返回后台数据");
 
     const data=typeof raw==="string"?JSON.parse(raw):raw;
 
-    if(!data||typeof data!=="object"){
-      throw new Error("后台数据格式错误");
-    }
-
-    if(data.bridge_status==="ERROR"||data.error){
-      throw new Error(data.error||"Android后台读取失败");
-    }
-
-    if(data.bridge_connected===false){
-      throw new Error("Android桥接未连接");
-    }
-
-    if(!Array.isArray(data.draws)){
-      throw new Error("后台draws数据不是数组");
-    }
-
-    if(!Array.isArray(data.records)){
-      throw new Error("后台records数据不是数组");
-    }
+    if(!data||typeof data!=="object")throw new Error("后台数据格式错误");
+    if(data.bridge_status==="ERROR"||data.error)throw new Error(data.error||"Android后台读取失败");
+    if(data.bridge_connected===false)throw new Error("Android桥接未连接");
+    if(!Array.isArray(data.draws))throw new Error("后台draws数据不是数组");
+    if(!Array.isArray(data.records))throw new Error("后台records数据不是数组");
 
     androidSyncAvailable=true;
-
     mergeDraws(data.draws);
     mergeRecords(data.records);
-
     saveLocal();
 
     console.log(
@@ -442,16 +479,10 @@ function syncBackgroundData(){
     );
 
     return true;
-
   }catch(e){
     androidSyncAvailable=false;
-
     console.log("Android后台数据同步失败：",e);
-
-    setMessage(
-      "Android后台数据读取失败："+(e.message||String(e))
-    );
-
+    setMessage("Android后台数据读取失败："+(e.message||String(e)));
     return false;
   }
 }
@@ -525,15 +556,13 @@ function updateDrawCountdown(serverTime,drawTime){
 
   if(server===null||target===null||target<server){
     nextDrawAt=0;
-    document.getElementById("drawTimeText").textContent=
-      "下一期开奖时间：暂时无法读取";
+    document.getElementById("drawTimeText").textContent="下一期开奖时间：暂时无法读取";
     return false;
   }
 
   nextDrawAt=Date.now()+(target-server);
   nextZeroCheckAt=0;
-  document.getElementById("drawTimeText").textContent=
-    "下一期开奖时间："+drawTime;
+  document.getElementById("drawTimeText").textContent="下一期开奖时间："+drawTime;
   return true;
 }
 
@@ -541,10 +570,8 @@ function extractHistory(json){
   const found=[];
   const visited=new Set();
 
-  const issueKeys=["preDrawIssue","issue","drawIssue","expect",
-    "period","qihao","issueNo","drawNo"];
-  const codeKeys=["preDrawCode","drawCode","code","numbers",
-    "openCode","resultCode","lotteryCode"];
+  const issueKeys=["preDrawIssue","issue","drawIssue","expect","period","qihao","issueNo","drawNo"];
+  const codeKeys=["preDrawCode","drawCode","code","numbers","openCode","resultCode","lotteryCode"];
 
   function walk(obj,depth){
     if(!obj||typeof obj!=="object"||depth>12||visited.has(obj))return;
@@ -572,7 +599,6 @@ function extractHistory(json){
     }
 
     if(issue&&code)found.push({issue,code});
-
     Object.values(obj).forEach(value=>{
       if(value&&typeof value==="object")walk(value,depth+1);
     });
@@ -593,17 +619,13 @@ function mergeDraws(list){
 
   draws.forEach(d=>{
     if(d&&d.issue&&normalizeCode(d.code)){
-      map.set(String(d.issue),{
-        issue:String(d.issue),code:normalizeCode(d.code)
-      });
+      map.set(String(d.issue),{issue:String(d.issue),code:normalizeCode(d.code)});
     }
   });
 
   (Array.isArray(list)?list:[]).forEach(d=>{
     if(d&&d.issue&&normalizeCode(d.code)){
-      map.set(String(d.issue),{
-        issue:String(d.issue),code:normalizeCode(d.code)
-      });
+      map.set(String(d.issue),{issue:String(d.issue),code:normalizeCode(d.code)});
     }
   });
 
@@ -616,9 +638,7 @@ function mergeDraws(list){
 function calculateScores(data,position){
   const list=data.slice(-100);
 
-  if(!list.length){
-    return Array.from({length:10},(_,n)=>({number:n,score:0}));
-  }
+  if(!list.length)return Array.from({length:10},(_,n)=>({number:n,score:0}));
 
   const size=list.length;
   const c8=Array(10).fill(0),c10=Array(10).fill(0);
@@ -671,8 +691,7 @@ function calculateScores(data,position){
     }
 
     for(let n=0;n<10;n++){
-      stabilityDeviation[n]+=
-        Math.abs(blockCounts[n]/blockLength-c100[n]/len100);
+      stabilityDeviation[n]+=Math.abs(blockCounts[n]/blockLength-c100[n]/len100);
     }
   }
 
@@ -687,11 +706,9 @@ function calculateScores(data,position){
 
     const recentRate=c10[n]/len10;
     const previousRate=previous[n]/previousLength;
-    const trendScore=Math.max(0,Math.min(100,
-      50+(recentRate-previousRate)*250));
+    const trendScore=Math.max(0,Math.min(100,50+(recentRate-previousRate)*250));
 
-    const averageDeviation=validBlocks===0?0:
-      stabilityDeviation[n]/validBlocks;
+    const averageDeviation=validBlocks===0?0:stabilityDeviation[n]/validBlocks;
     const stabilityScore=Math.max(0,100-averageDeviation*100);
     const omission=last[n]===-1?size:size-1-last[n];
     const omissionScore=Math.min(omission,30)/30*100;
@@ -873,7 +890,7 @@ function settleRecords(){
     const result=draws.find(d=>String(d.issue)===String(record.issue));
     if(!result)return;
 
-    [record.systems,record.systemsV4,record.systemsV5].forEach(group=>{
+    [record.systems,record.systemsV4,record.systemsV5,record.systemsRandom].forEach(group=>{
       if(!group)return;
 
       SYSTEMS.forEach(sys=>{
@@ -929,6 +946,10 @@ function isCompleteV5(record){
   return !!(record&&isCompleteGroup(record.systemsV5));
 }
 
+function isCompleteRandom(record){
+  return !!(record&&isCompleteGroup(record.systemsRandom));
+}
+
 function getTargetIssue(){
   return String(nextIssue||getNextIssue(currentIssue)||"");
 }
@@ -950,6 +971,10 @@ function getV5TargetRecord(){
   return findTargetRecord(isCompleteV5);
 }
 
+function getRandomTargetRecord(){
+  return findTargetRecord(isCompleteRandom);
+}
+
 function getV3TargetRecord(sys){
   return findTargetRecord(r=>
     !!(r.systems&&r.systems[sys.id]&&
@@ -961,6 +986,7 @@ function getSingleTargetRecord(){
   return findTargetRecord(r=>!!r.singleCode);
 }
 
+/* 所有系统独立统计 */
 function updateStats(){
   /* V3.0 */
   SYSTEMS.forEach(sys=>{
@@ -979,7 +1005,7 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  /* V4.0 只统计有完整三组结构的记录 */
+  /* V4.0 */
   const completeV4Records=records.filter(isCompleteV4);
 
   SYSTEMS.forEach(sys=>{
@@ -998,7 +1024,7 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  /* V5.0 独立统计 */
+  /* V5.0 */
   const completeV5Records=records.filter(isCompleteV5);
 
   SYSTEMS.forEach(sys=>{
@@ -1017,6 +1043,26 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
+  /* 新增：随机系统独立统计 */
+  const completeRandomRecords=records.filter(isCompleteRandom);
+
+  SYSTEMS.forEach(sys=>{
+    let win=0,lose=0;
+
+    completeRandomRecords.forEach(r=>{
+      const status=r.systemsRandom?.[sys.id]?.status;
+      if(status==="中")win++;
+      if(status==="挂")lose++;
+    });
+
+    const total=win+lose;
+    document.getElementById("random"+sys.id+"Win").textContent=win;
+    document.getElementById("random"+sys.id+"Lose").textContent=lose;
+    document.getElementById("random"+sys.id+"Rate").textContent=
+      total?(win/total*100).toFixed(1)+"%":"0%";
+  });
+
+  /* V2.2 */
   let singleWin=0,singleLose=0;
   records.forEach(r=>{
     const status=r.singleCode?.status;
@@ -1195,6 +1241,66 @@ function renderV5(){
     "｜V5历史完整记录："+completeV5.length+"条";
 }
 
+/* 新增：随机预测显示 */
+function renderRandom(){
+  const box=document.getElementById("randomPrediction");
+  const diagnostic=document.getElementById("randomDiagnostic");
+  const targetIssue=getTargetIssue();
+
+  document.getElementById("randomIssue").textContent=targetIssue||"--";
+
+  const allRandom=records.filter(r=>r&&r.systemsRandom);
+  const completeRandom=records.filter(isCompleteRandom);
+  const target=getRandomTargetRecord();
+
+  if(!target){
+    const existing=records.find(r=>String(r.issue)===targetIssue);
+    let reason="当前目标期尚未读取到完整随机预测。";
+
+    if(!androidSyncAvailable){
+      reason="当前页面没有连接到 Android 后台。请在 App 内打开此页面。";
+    }else if(existing&&!existing.systemsRandom){
+      reason="当前目标期记录中没有 systemsRandom 数据。请确认 Android 后台已经生成随机预测。";
+    }else if(existing&&existing.systemsRandom){
+      reason="当前目标期存在 systemsRandom，但三组号码不完整，或每个位置不是7个不同号码。";
+    }else{
+      reason="后台 records 中暂时没有当前目标期的随机预测记录。";
+    }
+
+    box.innerHTML='<div class="muted">'+reason+'</div>'+
+      '<div class="section-note">目标期号：'+safeText(targetIssue||"--")+
+      '<br>含 systemsRandom 的记录：'+allRandom.length+
+      '<br>完整随机预测记录：'+completeRandom.length+'</div>';
+
+    diagnostic.textContent=
+      "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+      "｜后台记录："+records.length+
+      "条｜含随机数据："+allRandom.length+
+      "条｜完整随机记录："+completeRandom.length+"条";
+    return;
+  }
+
+  let html="";
+
+  SYSTEMS.forEach(sys=>{
+    html+='<div class="random-system"><div class="row">';
+    html+='<strong class="random-title">'+sys.name+'</strong>';
+    html+='<span class="muted">每个位置随机7码</span>';
+    html+='</div>';
+    html+=renderSystemItem(target.systemsRandom[sys.id],sys);
+    html+='</div>';
+  });
+
+  box.innerHTML=html;
+
+  diagnostic.textContent=
+    "Android连接："+(androidSyncAvailable?"已连接":"未连接")+
+    "｜当前目标期："+target.issue+
+    "｜前三、中三、后三：完整"+
+    "｜每个位置：7个不同号码"+
+    "｜随机历史完整记录："+completeRandom.length+"条";
+}
+
 function renderSinglePrediction(){
   const target=getSingleTargetRecord();
 
@@ -1212,8 +1318,7 @@ function renderSinglePrediction(){
 
   const status=document.getElementById("singleStatus");
   status.textContent=item.status||"待开奖";
-  status.className=item.status==="中"?"win":
-    item.status==="挂"?"lose":"pending";
+  status.className=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
 
   document.getElementById("singleActual").textContent=
     item.actual?"实际开奖号码："+item.actual.map(safeText).join(" - "):
@@ -1269,6 +1374,16 @@ function renderRecords(){
       html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
     });
 
+    /* 新增：随机预测历史记录 */
+    SYSTEMS.forEach(sys=>{
+      const item=r.systemsRandom?.[sys.id];
+      if(!item)return;
+      const cls=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
+      html+='<div style="margin-top:6px" class="random-title">随机 '+sys.name+'：';
+      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.map(safeText).join(""):"").join(" / ");
+      html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
+    });
+
     html+='</div>';
     return html;
   }).join("");
@@ -1276,8 +1391,7 @@ function renderRecords(){
 
 function renderHistory(){
   const box=document.getElementById("historyList");
-  document.getElementById("historyInfo").textContent=
-    "已保存 "+draws.length+" 期历史开奖数据";
+  document.getElementById("historyInfo").textContent="已保存 "+draws.length+" 期历史开奖数据";
 
   box.innerHTML=draws.slice(-10).reverse().map(d=>
     '<div class="record"><div class="row"><span>第 '+safeText(d.issue)+
@@ -1339,8 +1453,7 @@ function runBacktest(){
     totalTests++;
   }
 
-  info.textContent="V3.0回测期数："+totalTests+
-    "期｜每期只使用之前最多100期数据";
+  info.textContent="V3.0回测期数："+totalTests+"期｜每期只使用之前最多100期数据";
 
   let html="";
   SYSTEMS.forEach(sys=>{
@@ -1416,6 +1529,7 @@ function runSingleBacktest(){
 
 function render(){
   renderV5();
+  renderRandom();
   renderV4();
   SYSTEMS.forEach(renderPrediction);
   renderSinglePrediction();
@@ -1442,9 +1556,7 @@ async function loadData(){
 
   try{
     const currentResponse=await fetch(API_CURRENT,{cache:"no-store"});
-    if(!currentResponse.ok){
-      throw new Error("当前开奖接口 HTTP "+currentResponse.status);
-    }
+    if(!currentResponse.ok)throw new Error("当前开奖接口 HTTP "+currentResponse.status);
 
     const currentJSON=await currentResponse.json();
     const current=parseCurrent(currentJSON);
@@ -1463,19 +1575,15 @@ async function loadData(){
 
         if(history.length){
           mergeDraws(history);
-          document.getElementById("historyInfo").textContent=
-            "历史数据读取成功："+history.length+"期";
+          document.getElementById("historyInfo").textContent="历史数据读取成功："+history.length+"期";
         }else{
-          document.getElementById("historyInfo").textContent=
-            "历史接口暂时没有识别到开奖记录";
+          document.getElementById("historyInfo").textContent="历史接口暂时没有识别到开奖记录";
         }
       }else{
-        document.getElementById("historyInfo").textContent=
-          "历史接口暂时无法读取，保留本地历史数据";
+        document.getElementById("historyInfo").textContent="历史接口暂时无法读取，保留本地历史数据";
       }
     }catch(historyError){
-      document.getElementById("historyInfo").textContent=
-        "历史接口暂时无法读取，保留本地历史数据";
+      document.getElementById("historyInfo").textContent="历史接口暂时无法读取，保留本地历史数据";
     }
 
     mergeDraws([{issue:current.issue,code:current.code}]);
