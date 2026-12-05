@@ -951,20 +951,19 @@ private static List<Integer> chooseNumbersV4(
  private static boolean isV5Settled(JSONObject systems) {
     if (systems == null) return false;
 
-    // 三个系统必须全部结算，才算整条记录已结算
     for (String name : SYSTEM_NAMES) {
         JSONObject item = systems.optJSONObject(name);
 
-        if (item == null) return false;
+        if (item == null) continue;
 
         String status = item.optString("status", "");
 
-        if (!"中".equals(status) && !"挂".equals(status)) {
-            return false;
+        if ("中".equals(status) || "挂".equals(status)) {
+            return true;
         }
     }
 
-    return true;
+    return false;
 }
 
     private static JSONObject buildSystemsV4(
