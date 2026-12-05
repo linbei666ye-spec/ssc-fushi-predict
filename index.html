@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -119,7 +118,7 @@ textarea{width:100%;min-height:100px;background:#0c1425;color:#e8edf8;border:1px
   </div>
 </div>
 
-<!-- 新增：独立随机预测 -->
+<!-- 独立随机预测 -->
 <div class="card random-card">
   <div class="row">
     <h2 class="random-title">独立随机预测系统</h2>
@@ -1043,7 +1042,7 @@ function updateStats(){
       total?(win/total*100).toFixed(1)+"%":"0%";
   });
 
-  /* 新增：随机系统独立统计 */
+  /* 随机系统独立统计 */
   const completeRandomRecords=records.filter(isCompleteRandom);
 
   SYSTEMS.forEach(sys=>{
@@ -1077,6 +1076,7 @@ function updateStats(){
     total?(singleWin/total*100).toFixed(1)+"%":"0%";
 }
 
+/* 修改：所有系统当前预测号码统一按从小到大显示 */
 function renderSystemItem(item,sys){
   if(!item||!Array.isArray(item.numbers)){
     return '<div class="muted">等待后台生成预测</div>';
@@ -1086,7 +1086,11 @@ function renderSystemItem(item,sys){
 
   sys.positions.forEach((pos,i)=>{
     const label=["万位","千位","百位","十位","个位"][pos];
-    const nums=Array.isArray(item.numbers[i])?item.numbers[i]:[];
+
+    // 使用 slice 创建副本后排序，不修改后台原始预测数组
+    const nums=Array.isArray(item.numbers[i])
+      ?item.numbers[i].slice().sort((a,b)=>Number(a)-Number(b))
+      :[];
 
     html+='<div class="row"><strong>'+label+
       '</strong><span class="muted">推荐7个号码</span></div>';
@@ -1241,7 +1245,7 @@ function renderV5(){
     "｜V5历史完整记录："+completeV5.length+"条";
 }
 
-/* 新增：随机预测显示 */
+/* 随机预测显示 */
 function renderRandom(){
   const box=document.getElementById("randomPrediction");
   const diagnostic=document.getElementById("randomDiagnostic");
@@ -1325,6 +1329,7 @@ function renderSinglePrediction(){
     "实际开奖号码：待开奖";
 }
 
+/* 修改：历史记录里的所有复式号码也按从小到大显示 */
 function renderRecords(){
   const box=document.getElementById("records");
   document.getElementById("recordCount").textContent=records.length+"条记录";
@@ -1332,6 +1337,19 @@ function renderRecords(){
   if(!records.length){
     box.innerHTML='<div class="muted">暂时没有预测记录</div>';
     return;
+  }
+
+  function formatSortedNumbers(numbers){
+    if(!Array.isArray(numbers))return "";
+
+    return numbers.map(a=>{
+      if(!Array.isArray(a))return "";
+
+      return a.slice()
+        .sort((x,y)=>Number(x)-Number(y))
+        .map(safeText)
+        .join("");
+    }).join(" / ");
   }
 
   box.innerHTML=records.slice(0,50).map(r=>{
@@ -1352,7 +1370,7 @@ function renderRecords(){
       if(!item)return;
       const cls=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
       html+='<div style="margin-top:6px">V3.0 '+sys.name+'：';
-      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.map(safeText).join(""):"").join(" / ");
+      html+=formatSortedNumbers(item.numbers);
       html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
     });
 
@@ -1361,7 +1379,7 @@ function renderRecords(){
       if(!item)return;
       const cls=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
       html+='<div style="margin-top:6px" class="v4-title">V4.0 '+sys.name+'：';
-      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.map(safeText).join(""):"").join(" / ");
+      html+=formatSortedNumbers(item.numbers);
       html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
     });
 
@@ -1370,17 +1388,16 @@ function renderRecords(){
       if(!item)return;
       const cls=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
       html+='<div style="margin-top:6px" class="v5-title">V5.0 '+sys.name+'：';
-      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.map(safeText).join(""):"").join(" / ");
+      html+=formatSortedNumbers(item.numbers);
       html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
     });
 
-    /* 新增：随机预测历史记录 */
     SYSTEMS.forEach(sys=>{
       const item=r.systemsRandom?.[sys.id];
       if(!item)return;
       const cls=item.status==="中"?"win":item.status==="挂"?"lose":"pending";
       html+='<div style="margin-top:6px" class="random-title">随机 '+sys.name+'：';
-      html+=(item.numbers||[]).map(a=>Array.isArray(a)?a.map(safeText).join(""):"").join(" / ");
+      html+=formatSortedNumbers(item.numbers);
       html+='　<span class="'+cls+'">'+safeText(item.status||"待开奖")+'</span></div>';
     });
 
