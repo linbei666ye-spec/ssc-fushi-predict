@@ -12,15 +12,13 @@ import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 public class PredictionWorker extends Worker {
 
@@ -38,251 +36,171 @@ public class PredictionWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-
         Context context = getApplicationContext();
 
         SharedPreferences prefs = context.getSharedPreferences(
-            "speedy10_data",
-            Context.MODE_PRIVATE
+            "speedy10_data", Context.MODE_PRIVATE
         );
 
-        String runTime = getCurrentTime();
-
-        int runCount = prefs.getInt("worker_run_count", 0) + 1;
+        String oldIssue = prefs.getString("last_issue", "");
 
         prefs.edit()
-            .putInt("worker_run_count", runCount)
-            .putString("worker_last_run", runTime)
-            .putString("worker_status", "运行中")
+            .putInt("worker_run_count",
+                prefs.getInt("worker_run_count", 0) + 1)
+            .putLong("worker_last_run", System.currentTimeMillis())
+            .putString("worker_status", "正在运行")
             .putString("worker_last_error", "")
-            .commit();
+            .apply();
 
         try {
-
-            String oldIssue = prefs.getString("last_issue", "");
-
-            // 调用统一预测引擎
-            String engineResult =
-                PredictionEngine.runWithResult(context);
+            String result = PredictionEngine.runWithResult(context);
 
             prefs.edit()
-                .putString("worker_engine_result", engineResult)
-                .commit();
+                .putString("worker_engine_result", result)
+                .apply();
 
-            if (engineResult == null ||
-                !engineResult.startsWith("成功：")) {
-
-                String error = "预测引擎失败：" + engineResult;
-
-                saveFailure(prefs, error);
-
-                Log.e(TAG, error);
-
+            if (result == null || !result.startsWith("成功：")) {
+                saveFailure(prefs,
+                    result == null ? "预测引擎没有返回结果" : result);
                 return Result.retry();
             }
 
-            // 重新读取最新数据
             String newIssue = prefs.getString("last_issue", "");
             String targetIssue = prefs.getString("next_issue", "");
 
             if (newIssue.isEmpty() || targetIssue.isEmpty()) {
-
-                String error = "开奖期号或目标期号为空";
-
-                saveFailure(prefs, error);
-
+                saveFailure(prefs, "开奖期号或目标期号为空");
                 return Result.retry();
             }
 
-            // 查找目标期记录
             JSONObject record = findRecord(prefs, targetIssue);
 
             if (record == null) {
-
-                String error =
-                    "没有找到目标期预测记录：" + targetIssue;
-
-                saveFailure(prefs, error);
-
+                saveFailure(prefs, "没有找到目标期预测记录：" + targetIssue);
                 return Result.retry();
             }
 
-            // 检查V4.0
-            boolean v4Complete = isCompleteSystem(
-                record.optJSONObject("systemsV4")
-            );
+            JSONObject systemsV4 =
+                record.optJSONObject("systemsV4");
+
+            JSONObject systemsV5 =
+                record.optJSONObject("systemsV5");
+
+            boolean v4Complete = isComplete(systemsV4);
+            boolean v5Complete = isComplete(systemsV5);
+
+            String model = record.optString("v5Model", "");
 
             if (!v4Complete) {
-
-                String error =
-                    "目标期 " + targetIssue +
-                    " 的V4.0预测数据不完整";
-
-                saveFailure(prefs, error);
-
+                saveFailure(prefs, "V4.0三组预测数据不完整");
                 return Result.retry();
             }
-
-            // 检查V5.0
-            boolean v5Complete = isCompleteSystem(
-                record.optJSONObject("systemsV5")
-            );
 
             if (!v5Complete) {
-
-                String error =
-                    "目标期 " + targetIssue +
-                    " 的V5.0预测数据不完整";
-
-                saveFailure(prefs, error);
-
+                saveFailure(prefs, "V5.0三组预测数据不完整");
                 return Result.retry();
             }
 
-            // 两个版本都完整才算成功
-            String successTime = getCurrentTime();
+            if (!PredictionEngine.V5_MODEL.equals(model)) {
+                saveFailure(prefs, "V5.0算法版本不正确：" + model);
+                return Result.retry();
+            }
 
             prefs.edit()
                 .putString("worker_status", "运行成功")
-                .putString("worker_last_success", successTime)
+                .putLong("worker_last_success",
+                    System.currentTimeMillis())
                 .putString("worker_last_issue", newIssue)
-
                 .putString("worker_v4_issue", targetIssue)
                 .putString("worker_v4_status", "V4.0数据完整")
-
                 .putString("worker_v5_issue", targetIssue)
-                .putString("worker_v5_status", "V5.0三组数据完整")
-
+                .putString("worker_v5_status", "V5.0贝叶斯高斯数据完整")
                 .putString("worker_last_error", "")
-                .commit();
+                .apply();
 
-            Log.i(TAG, "后台预测成功：" + engineResult);
-            Log.i(TAG, "V4.0目标期：" + targetIssue);
-            Log.i(TAG, "V5.0目标期：" + targetIssue);
-
-            // 检测新开奖
-            if (!oldIssue.isEmpty()
-                && !newIssue.isEmpty()
-                && !oldIssue.equals(newIssue)) {
-
-                boolean notified = sendNotification(
-                    context, newIssue
+            if (!newIssue.equals(oldIssue)) {
+                sendNotification(
+                    context,
+                    "SSC开奖数据已更新",
+                    "最新开奖：" + newIssue +
+                    "，下一期预测：" + targetIssue
                 );
 
                 prefs.edit()
-                    .putString(
-                        "worker_notification_status",
-                        notified ? "通知已发送" : "通知未发送"
-                    )
-                    .putString(
-                        "worker_notification_issue",
-                        newIssue
-                    )
-                    .putString(
-                        "worker_notification_time",
-                        getCurrentTime()
-                    )
-                    .commit();
-
-            } else {
-
-                prefs.edit()
-                    .putString(
-                        "worker_notification_status",
-                        "本次没有新开奖"
-                    )
-                    .commit();
+                    .putString("worker_notification_issue", newIssue)
+                    .putLong("worker_notification_time",
+                        System.currentTimeMillis())
+                    .apply();
             }
+
+            Log.i(TAG,
+                "后台预测成功，开奖期：" + newIssue +
+                "，目标期：" + targetIssue);
 
             return Result.success();
 
         } catch (Exception e) {
-
-            String error = e.getMessage();
-
-            if (error == null || error.trim().isEmpty()) {
-                error = e.getClass().getSimpleName();
-            }
-
-            saveFailure(prefs, error);
-
-            Log.e(TAG, "后台执行异常：" + error, e);
-
+            Log.e(TAG, "后台预测运行异常", e);
+            saveFailure(prefs, e.toString());
             return Result.retry();
         }
     }
 
-    // ---------------- 查找指定期号记录 ----------------
-
     private JSONObject findRecord(
         SharedPreferences prefs,
         String issue
-    ) throws Exception {
+    ) {
+        try {
+            JSONArray records = new JSONArray(
+                prefs.getString("records", "[]")
+            );
 
-        if (issue == null || issue.isEmpty()) {
-            return null;
-        }
+            for (int i = 0; i < records.length(); i++) {
+                JSONObject record = records.optJSONObject(i);
 
-        JSONArray records = new JSONArray(
-            prefs.getString("records", "[]")
-        );
-
-        for (int i = 0; i < records.length(); i++) {
-
-            JSONObject record = records.optJSONObject(i);
-
-            if (record != null &&
-                issue.equals(record.optString("issue"))) {
-                return record;
+                if (record != null &&
+                    issue.equals(record.optString("issue"))) {
+                    return record;
+                }
             }
+
+        } catch (Exception e) {
+            Log.e(TAG, "读取预测记录失败", e);
         }
 
         return null;
     }
 
-    // ---------------- V4.0和V5.0统一完整性检查 ----------------
-
-    private boolean isCompleteSystem(JSONObject systems) {
-
+    private boolean isComplete(JSONObject systems) {
         if (systems == null) return false;
 
-        String[] names = {
-            "first", "middle", "last"
-        };
+        String[] names = {"first", "middle", "last"};
 
         for (String name : names) {
+            JSONObject group = systems.optJSONObject(name);
 
-            JSONObject item = systems.optJSONObject(name);
+            if (group == null) return false;
 
-            if (item == null) return false;
+            JSONArray positions = group.optJSONArray("numbers");
 
-            JSONArray positions = item.optJSONArray("numbers");
-
-            if (positions == null ||
-                positions.length() != 3) {
+            if (positions == null || positions.length() != 3) {
                 return false;
             }
 
             for (int p = 0; p < 3; p++) {
-
                 JSONArray selected = positions.optJSONArray(p);
 
-                if (selected == null ||
-                    selected.length() != 7) {
+                if (selected == null || selected.length() != 7) {
                     return false;
                 }
 
                 boolean[] seen = new boolean[10];
 
-                for (int n = 0; n < selected.length(); n++) {
+                for (int i = 0; i < selected.length(); i++) {
+                    int number = selected.optInt(i, -1);
 
-                    int number = selected.optInt(n, -1);
-
-                    if (number < 0 || number > 9) {
-                        return false;
-                    }
-
-                    if (seen[number]) {
+                    if (number < 0 || number > 9 ||
+                        seen[number]) {
                         return false;
                     }
 
@@ -294,115 +212,73 @@ public class PredictionWorker extends Worker {
         return true;
     }
 
-    // ---------------- 保存失败状态 ----------------
-
     private void saveFailure(
         SharedPreferences prefs,
         String error
     ) {
-
         prefs.edit()
-            .putString("worker_status", "执行失败")
+            .putString("worker_status", "运行失败")
             .putString("worker_last_error", error)
-            .putString("worker_failure_time", getCurrentTime())
-            .putString("worker_v4_status", "V4.0检查未通过")
-            .putString("worker_v5_status", "V5.0检查未通过")
-            .commit();
+            .putLong("worker_last_error_time",
+                System.currentTimeMillis())
+            .putString("worker_v4_status", "检查失败")
+            .putString("worker_v5_status", "检查失败")
+            .apply();
+
+        Log.e(TAG, "后台任务失败：" + error);
     }
 
-    // ---------------- 当前时间 ----------------
-
-    private String getCurrentTime() {
-
-        return new SimpleDateFormat(
-            "yyyy-MM-dd HH:mm:ss",
-            Locale.getDefault()
-        ).format(new Date());
-    }
-
-    // ---------------- 发送开奖通知 ----------------
-
-    private boolean sendNotification(
+    private void sendNotification(
         Context context,
-        String issue
+        String title,
+        String message
     ) {
-
-        if (Build.VERSION.SDK_INT >= 33) {
-
-            if (context.checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED) {
-
-                Log.w(TAG, "通知权限未开启");
-
-                return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED) {
+                Log.w(TAG, "没有通知权限，跳过通知");
+                return;
             }
-        }
 
-        NotificationManager manager =
-            (NotificationManager) context.getSystemService(
-                Context.NOTIFICATION_SERVICE
-            );
-
-        if (manager == null) return false;
-
-        if (Build.VERSION.SDK_INT >= 26) {
-
-            NotificationChannel channel =
-                new NotificationChannel(
-                    CHANNEL_ID,
-                    "极速开奖提醒",
-                    NotificationManager.IMPORTANCE_HIGH
+            NotificationManager manager =
+                (NotificationManager) context.getSystemService(
+                    Context.NOTIFICATION_SERVICE
                 );
 
-            channel.setDescription(
-                "新一期开奖和后台预测提醒"
-            );
+            if (manager == null) return;
 
-            manager.createNotificationChannel(channel);
-        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel =
+                    new NotificationChannel(
+                        CHANNEL_ID,
+                        "SSC开奖和预测通知",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    );
 
-        Notification.Builder builder;
+                channel.setDescription("SSC后台开奖数据更新通知");
+                manager.createNotificationChannel(channel);
+            }
 
-        if (Build.VERSION.SDK_INT >= 26) {
-
-            builder = new Notification.Builder(
-                context, CHANNEL_ID
-            );
-
-        } else {
-
-            builder = new Notification.Builder(context);
-        }
-
-        Notification notification = builder
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("极速复式预测 Pro")
-            .setContentText(
-                "检测到新一期开奖，期号：" + issue
-            )
-            .setStyle(
-                new Notification.BigTextStyle()
-                    .bigText(
-                        "检测到新一期开奖，期号：" + issue
-                        + "。后台预测和结算已执行。"
+            Notification notification =
+                new NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(context.getApplicationInfo().icon)
+                    .setContentTitle(title)
+                    .setContentText(message)
+                    .setStyle(
+                        new NotificationCompat.BigTextStyle()
+                            .bigText(message)
                     )
-            )
-            .setAutoCancel(true)
-            .setWhen(System.currentTimeMillis())
-            .build();
-
-        try {
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .build();
 
             manager.notify(NOTIFICATION_ID, notification);
 
-            return true;
-
         } catch (Exception e) {
-
             Log.e(TAG, "发送通知失败", e);
-
-            return false;
         }
     }
 }
