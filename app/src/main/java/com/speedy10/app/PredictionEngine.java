@@ -669,25 +669,45 @@ public class PredictionEngine {
         return weights;
     }
 
-    private static List<Integer> chooseNumbersV4(
-        List<Draw> data, int position
-    ) {
-        if (data.isEmpty()) {
-            return Arrays.asList(0, 1, 2, 3, 4, 5, 6);
-        }
-
-        double[][] features = v4Features(data, position);
-        double[] weights = adaptiveWeightsV4(data, position);
-        double[] scores = new double[10];
-
-        for (int n = 0; n < 10; n++) {
-            for (int f = 0; f < 9; f++) {
-                scores[n] += features[f][n] * weights[f];
-            }
-        }
-
-        return topSeven(scores);
+    
+private static List<Integer> chooseNumbersV4(
+    List<Draw> data, int position
+) {
+    if (data.isEmpty()) {
+        return Arrays.asList(0, 1, 2, 3, 4, 5, 6);
     }
+
+    // 统一只使用最近100期
+    int start = Math.max(0, data.size() - 100);
+
+    List<Draw> recentData = new ArrayList<>(
+        data.subList(start, data.size())
+    );
+
+    // 九项特征全部使用最近100期
+    double[][] features = v4Features(
+        recentData, position
+    );
+
+    // 自适应权重回测也只使用最近100期
+    double[] weights = adaptiveWeightsV4(
+        recentData, position
+    );
+
+    double[] scores = new double[10];
+
+    // 九项特征独立加权评分
+    for (int n = 0; n < 10; n++) {
+        for (int f = 0; f < 9; f++) {
+            scores[n] +=
+                features[f][n] * weights[f];
+        }
+    }
+
+    // 选出得分最高的7个数字
+    return topSeven(scores);
+}
+
 
     // V5.0：19窗口 + 贝叶斯后验 + 高斯近期加权
     private static List<Integer> chooseNumbersV5(
