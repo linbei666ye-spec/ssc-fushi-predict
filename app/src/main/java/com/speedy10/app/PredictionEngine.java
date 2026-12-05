@@ -13,6 +13,7 @@ import java.net.HttpURLConnection;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.*;
+import java.security.SecureRandom;
 
 public class PredictionEngine {
 
@@ -25,6 +26,9 @@ public class PredictionEngine {
     private static final String PREFS = "speedy10_data";
 
     public static final String V5_MODEL = "bayes_gaussian_v1";
+
+    // 随机预测专用随机数生成器
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final int[][] SYSTEMS = {
         {0, 1, 2},
@@ -131,6 +135,11 @@ public class PredictionEngine {
                 throw new Exception("V5.0新算法保存检查失败：" + nextIssue);
             }
 
+            if (!isCompleteSystemGroup(
+                    savedRecord.optJSONObject("systemsRandom"))) {
+                throw new Exception("随机预测保存检查失败：" + nextIssue);
+            }
+
             StringBuilder numbers = new StringBuilder();
 
             for (int i = 0; i < code.length; i++) {
@@ -142,7 +151,7 @@ public class PredictionEngine {
                 "成功：第" + issue +
                 "期，开奖号码 " + numbers +
                 "；目标期 " + nextIssue +
-                "；V2.2、V3.0、V4.0、V5.0新算法数据完整" +
+                "；V2.2、V3.0、V4.0、V5.0、随机预测数据完整" +
                 "；预测记录 " + records.length() + "条";
 
             Log.i("Speedy10", message);
@@ -669,45 +678,38 @@ public class PredictionEngine {
         return weights;
     }
 
-    
-private static List<Integer> chooseNumbersV4(
-    List<Draw> data, int position
-) {
-    if (data.isEmpty()) {
-        return Arrays.asList(0, 1, 2, 3, 4, 5, 6);
-    }
-
-    // 统一只使用最近100期
-    int start = Math.max(0, data.size() - 100);
-
-    List<Draw> recentData = new ArrayList<>(
-        data.subList(start, data.size())
-    );
-
-    // 九项特征全部使用最近100期
-    double[][] features = v4Features(
-        recentData, position
-    );
-
-    // 自适应权重回测也只使用最近100期
-    double[] weights = adaptiveWeightsV4(
-        recentData, position
-    );
-
-    double[] scores = new double[10];
-
-    // 九项特征独立加权评分
-    for (int n = 0; n < 10; n++) {
-        for (int f = 0; f < 9; f++) {
-            scores[n] +=
-                features[f][n] * weights[f];
+    private static List<Integer> chooseNumbersV4(
+        List<Draw> data, int position
+    ) {
+        if (data.isEmpty()) {
+            return Arrays.asList(0, 1, 2, 3, 4, 5, 6);
         }
+
+        int start = Math.max(0, data.size() - 100);
+
+        List<Draw> recentData = new ArrayList<>(
+            data.subList(start, data.size())
+        );
+
+        double[][] features = v4Features(
+            recentData, position
+        );
+
+        double[] weights = adaptiveWeightsV4(
+            recentData, position
+        );
+
+        double[] scores = new double[10];
+
+        for (int n = 0; n < 10; n++) {
+            for (int f = 0; f < 9; f++) {
+                scores[n] +=
+                    features[f][n] * weights[f];
+            }
+        }
+
+        return topSeven(scores);
     }
-
-    // 选出得分最高的7个数字
-    return topSeven(scores);
-}
-
 
     // V5.0：19窗口 + 贝叶斯后验 + 高斯近期加权
     private static List<Integer> chooseNumbersV5(
@@ -729,7 +731,6 @@ private static List<Integer> chooseNumbersV4(
         double[] bayesianRate = new double[10];
         double[] stability = new double[10];
 
-        // 19个窗口频率
         for (int window : V5_WINDOWS) {
             int length = Math.min(window, size);
             int from = size - length;
@@ -749,7 +750,6 @@ private static List<Integer> chooseNumbersV4(
             multiWindow[n] /= V5_WINDOWS.length;
         }
 
-        // 高斯权重
         double sigma = 30.0;
         double totalWeight = 0;
         double[] weightedHits = new double[10];
@@ -770,7 +770,6 @@ private static List<Integer> chooseNumbersV4(
                 Math.max(0.000001, totalWeight) * 100.0;
         }
 
-        // 贝叶斯Beta后验
         double priorStrength = 10.0;
 
         for (int n = 0; n < 10; n++) {
@@ -787,7 +786,6 @@ private static List<Integer> chooseNumbersV4(
                 alpha / Math.max(0.000001, alpha + beta) * 100.0;
         }
 
-        // 四段稳定性
         for (int n = 0; n < 10; n++) {
             double overall = multiWindow[n] / 100.0;
             double deviation = 0;
@@ -819,7 +817,6 @@ private static List<Integer> chooseNumbersV4(
                 Math.max(0, 100 - deviation / blocks * 100);
         }
 
-        // 综合分数
         for (int n = 0; n < 10; n++) {
             scores[n] =
                 multiWindow[n] * 0.35 +
@@ -858,6 +855,51 @@ private static List<Integer> chooseNumbersV4(
         }
 
         return systemsV5;
+    }
+
+    // 随机选择7个不同的数字，范围0到9
+    private static List<Integer> chooseRandomSeven() {
+        List<Integer> numbers = new ArrayList<>();
+
+        for (int n = 0; n < 10; n++) {
+            numbers.add(n);
+        }
+
+        Collections.shuffle(numbers, RANDOM);
+
+        return new ArrayList<>(
+            numbers.subList(0, 7)
+        );
+    }
+
+    // 创建独立随机预测：前三、中三、后三
+    private static JSONObject buildSystemsRandom()
+        throws Exception {
+
+        JSONObject systems = new JSONObject();
+
+        for (int s = 0; s < 3; s++) {
+            JSONArray positions = new JSONArray();
+
+            for (int p = 0; p < 3; p++) {
+                JSONArray selected = new JSONArray();
+
+                for (int number : chooseRandomSeven()) {
+                    selected.put(number);
+                }
+
+                positions.put(selected);
+            }
+
+            JSONObject item = new JSONObject();
+            item.put("numbers", positions);
+            item.put("status", "待开奖");
+            item.put("actual", JSONObject.NULL);
+
+            systems.put(SYSTEM_NAMES[s], item);
+        }
+
+        return systems;
     }
 
     private static List<Integer> topSeven(double[] scores) {
@@ -948,23 +990,23 @@ private static List<Integer> chooseNumbersV4(
         return true;
     }
 
- private static boolean isV5Settled(JSONObject systems) {
-    if (systems == null) return false;
+    private static boolean isV5Settled(JSONObject systems) {
+        if (systems == null) return false;
 
-    for (String name : SYSTEM_NAMES) {
-        JSONObject item = systems.optJSONObject(name);
+        for (String name : SYSTEM_NAMES) {
+            JSONObject item = systems.optJSONObject(name);
 
-        if (item == null) continue;
+            if (item == null) continue;
 
-        String status = item.optString("status", "");
+            String status = item.optString("status", "");
 
-        if ("中".equals(status) || "挂".equals(status)) {
-            return true;
+            if ("中".equals(status) || "挂".equals(status)) {
+                return true;
+            }
         }
-    }
 
-    return false;
-}
+        return false;
+    }
 
     private static JSONObject buildSystemsV4(
         List<Draw> data
@@ -1076,6 +1118,19 @@ private static List<Integer> chooseNumbersV4(
                 record.put("v5GeneratedAt", System.currentTimeMillis());
             }
 
+            // 随机预测：只在没有完整随机记录时生成
+            // 已有随机记录不会因刷新而重新随机
+            JSONObject oldRandom =
+                record.optJSONObject("systemsRandom");
+
+            if (!isCompleteSystemGroup(oldRandom)) {
+                record.put("systemsRandom", buildSystemsRandom());
+                record.put(
+                    "randomGeneratedAt",
+                    System.currentTimeMillis()
+                );
+            }
+
             // V2.2
             if (record.optJSONObject("singleCode") == null) {
                 JSONObject single = new JSONObject();
@@ -1087,7 +1142,10 @@ private static List<Integer> chooseNumbersV4(
                 record.put("singleCode", single);
             }
 
-            record.put("algorithm", "V2.2+V3.0+V4.0+V5.0");
+            record.put(
+                "algorithm",
+                "V2.2+V3.0+V4.0+V5.0+随机"
+            );
 
             if (!isCompleteV4(record.optJSONObject("systemsV4"))) {
                 throw new Exception("V4.0数据结构不完整");
@@ -1099,6 +1157,11 @@ private static List<Integer> chooseNumbersV4(
 
             if (!V5_MODEL.equals(record.optString("v5Model", ""))) {
                 throw new Exception("V5.0算法版本标记不正确");
+            }
+
+            if (!isCompleteSystemGroup(
+                    record.optJSONObject("systemsRandom"))) {
+                throw new Exception("随机预测数据结构不完整");
             }
 
             if (isNew) {
@@ -1131,8 +1194,10 @@ private static List<Integer> chooseNumbersV4(
                 records.put(recordIndex, record);
             }
 
-            Log.i("Speedy10",
-                "预测记录已检查，V3/V4/V5完整：" + nextIssue);
+            Log.i(
+                "Speedy10",
+                "预测记录已检查，V3/V4/V5/随机完整：" + nextIssue
+            );
 
             return true;
 
@@ -1175,6 +1240,11 @@ private static List<Integer> chooseNumbersV4(
 
                 settleSystemGroup(
                     record.optJSONObject("systemsV5"), actual
+                );
+
+                // 随机预测独立结算
+                settleSystemGroup(
+                    record.optJSONObject("systemsRandom"), actual
                 );
 
                 JSONObject single =
