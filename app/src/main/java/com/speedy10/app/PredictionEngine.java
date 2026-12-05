@@ -24,6 +24,8 @@ public class PredictionEngine {
 
     private static final String PREFS = "speedy10_data";
 
+    public static final String V5_MODEL = "bayes_gaussian_v1";
+
     private static final int[][] SYSTEMS = {
         {0, 1, 2},
         {1, 2, 3},
@@ -53,7 +55,6 @@ public class PredictionEngine {
     public static synchronized String runWithResult(Context context) {
         try {
             JSONObject current = new JSONObject(request(CURRENT_URL));
-
             JSONObject data = current.getJSONObject("result")
                 .getJSONObject("data");
 
@@ -69,9 +70,7 @@ public class PredictionEngine {
 
             if (nextIssue.isEmpty()) {
                 try {
-                    nextIssue = String.valueOf(
-                        Long.parseLong(issue) + 1
-                    );
+                    nextIssue = String.valueOf(Long.parseLong(issue) + 1);
                 } catch (Exception ignored) {}
             }
 
@@ -127,8 +126,9 @@ public class PredictionEngine {
                 throw new Exception("V4.0保存检查失败：" + nextIssue);
             }
 
-            if (!isCompleteV5(savedRecord.optJSONObject("systemsV5"))) {
-                throw new Exception("V5.0保存检查失败：" + nextIssue);
+            if (!isCompleteV5(savedRecord.optJSONObject("systemsV5")) ||
+                !V5_MODEL.equals(savedRecord.optString("v5Model", ""))) {
+                throw new Exception("V5.0新算法保存检查失败：" + nextIssue);
             }
 
             StringBuilder numbers = new StringBuilder();
@@ -142,7 +142,7 @@ public class PredictionEngine {
                 "成功：第" + issue +
                 "期，开奖号码 " + numbers +
                 "；目标期 " + nextIssue +
-                "；V2.2、V3.0、V4.0、V5.0数据完整" +
+                "；V2.2、V3.0、V4.0、V5.0新算法数据完整" +
                 "；预测记录 " + records.length() + "条";
 
             Log.i("Speedy10", message);
@@ -161,12 +161,9 @@ public class PredictionEngine {
         }
     }
 
-    // ---------------- 查找记录 ----------------
-
     private static JSONObject findRecord(
         SharedPreferences prefs, String issue
     ) throws Exception {
-
         JSONArray records = new JSONArray(
             prefs.getString("records", "[]")
         );
@@ -182,8 +179,6 @@ public class PredictionEngine {
 
         return null;
     }
-
-    // ---------------- 网络读取 ----------------
 
     private static String request(String address) throws Exception {
         HttpURLConnection connection = null;
@@ -217,8 +212,6 @@ public class PredictionEngine {
         }
     }
 
-    // ---------------- 解析开奖号码 ----------------
-
     private static int[] parseCode(String value) {
         if (value == null) return null;
 
@@ -248,8 +241,6 @@ public class PredictionEngine {
 
         return result;
     }
-
-    // ---------------- 历史数据解析 ----------------
 
     private static void collectHistory(
         JSONObject object, JSONArray draws
@@ -349,8 +340,6 @@ public class PredictionEngine {
         }
     }
 
-    // ---------------- 添加开奖 ----------------
-
     private static void addDraw(
         JSONArray draws, String issue, int[] code
     ) {
@@ -415,8 +404,6 @@ public class PredictionEngine {
         }
     }
 
-    // ---------------- 开奖数据对象 ----------------
-
     private static class Draw {
         String issue;
         int[] code;
@@ -456,8 +443,6 @@ public class PredictionEngine {
         return list;
     }
 
-    // ---------------- V3.0原有频率走势算法 ----------------
-
     private static List<Integer> chooseNumbers(
         List<Draw> data, int position
     ) {
@@ -466,15 +451,12 @@ public class PredictionEngine {
         int size = list.size();
 
         double[] scores = new double[10];
-        int[] counts = new int[10];
         int[] last = new int[10];
 
         Arrays.fill(last, -1);
 
         for (int i = 0; i < size; i++) {
-            int n = list.get(i).code[position];
-            counts[n]++;
-            last[n] = i;
+            last[list.get(i).code[position]] = i;
         }
 
         int[] windows = {8, 10, 20, 50, 100};
@@ -507,8 +489,6 @@ public class PredictionEngine {
 
         return topSeven(scores);
     }
-
-    // ---------------- V4.0九项指标 ----------------
 
     private static double[][] v4Features(
         List<Draw> data, int position
@@ -709,8 +689,7 @@ public class PredictionEngine {
         return topSeven(scores);
     }
 
-    // ---------------- V5.0多窗口走势七码算法 ----------------
-
+    // V5.0：19窗口 + 贝叶斯后验 + 高斯近期加权
     private static List<Integer> chooseNumbersV5(
         List<Draw> data, int position
     ) {
@@ -721,70 +700,82 @@ public class PredictionEngine {
         }
 
         int count = data.size();
-        int validWindows = 0;
+        int start = Math.max(0, count - 100);
+        List<Draw> recentData = data.subList(start, count);
+        int size = recentData.size();
 
-        double[] windowScores = new double[10];
-        double[] trendScores = new double[10];
-        double[] stabilityScores = new double[10];
+        double[] multiWindow = new double[10];
+        double[] gaussianRate = new double[10];
+        double[] bayesianRate = new double[10];
+        double[] stability = new double[10];
 
+        // 19个窗口频率
         for (int window : V5_WINDOWS) {
-            int length = Math.min(window, count);
-            int from = count - length;
+            int length = Math.min(window, size);
+            int from = size - length;
+            int[] hits = new int[10];
 
-            int[] frequency = new int[10];
-
-            for (int i = from; i < count; i++) {
-                frequency[data.get(i).code[position]]++;
+            for (int i = from; i < size; i++) {
+                hits[recentData.get(i).code[position]]++;
             }
 
             for (int n = 0; n < 10; n++) {
-                double rate = frequency[n] /
-                    (double) Math.max(1, length);
-
-                windowScores[n] += rate * 100;
+                multiWindow[n] +=
+                    hits[n] / (double) Math.max(1, length) * 100.0;
             }
-
-            validWindows++;
         }
 
         for (int n = 0; n < 10; n++) {
-            windowScores[n] /= Math.max(1, validWindows);
+            multiWindow[n] /= V5_WINDOWS.length;
         }
 
-        int recentLength = Math.min(10, count);
-        int previousLength = Math.min(10,
-            Math.max(0, count - recentLength));
+        // 高斯权重
+        double sigma = 30.0;
+        double totalWeight = 0;
+        double[] weightedHits = new double[10];
+
+        for (int i = 0; i < size; i++) {
+            int age = size - 1 - i;
+            double x = age / sigma;
+            double weight = Math.exp(-0.5 * x * x);
+
+            int number = recentData.get(i).code[position];
+            weightedHits[number] += weight;
+            totalWeight += weight;
+        }
 
         for (int n = 0; n < 10; n++) {
-            int recent = 0;
-            int previous = 0;
+            gaussianRate[n] =
+                weightedHits[n] /
+                Math.max(0.000001, totalWeight) * 100.0;
+        }
 
-            for (int i = count - recentLength; i < count; i++) {
-                if (data.get(i).code[position] == n) recent++;
-            }
+        // 贝叶斯Beta后验
+        double priorStrength = 10.0;
 
-            for (int i = Math.max(0, count -
-                    recentLength - previousLength);
-                 i < count - recentLength; i++) {
-                if (data.get(i).code[position] == n) previous++;
-            }
+        for (int n = 0; n < 10; n++) {
+            double priorRate = multiWindow[n] / 100.0;
 
-            double recentRate = recent /
-                (double) Math.max(1, recentLength);
+            double alpha =
+                priorRate * priorStrength + weightedHits[n];
 
-            double previousRate = previous /
-                (double) Math.max(1, previousLength);
+            double beta =
+                (1.0 - priorRate) * priorStrength +
+                Math.max(0, totalWeight - weightedHits[n]);
 
-            trendScores[n] = Math.max(0, Math.min(100,
-                50 + (recentRate - previousRate) * 200));
+            bayesianRate[n] =
+                alpha / Math.max(0.000001, alpha + beta) * 100.0;
+        }
 
-            double overall = windowScores[n] / 100.0;
+        // 四段稳定性
+        for (int n = 0; n < 10; n++) {
+            double overall = multiWindow[n] / 100.0;
             double deviation = 0;
             int blocks = 0;
 
             for (int b = 0; b < 4; b++) {
-                int from = b * count / 4;
-                int to = (b + 1) * count / 4;
+                int from = b * size / 4;
+                int to = (b + 1) * size / 4;
                 int length = to - from;
 
                 if (length <= 0) continue;
@@ -792,7 +783,9 @@ public class PredictionEngine {
                 int hits = 0;
 
                 for (int i = from; i < to; i++) {
-                    if (data.get(i).code[position] == n) hits++;
+                    if (recentData.get(i).code[position] == n) {
+                        hits++;
+                    }
                 }
 
                 deviation += Math.abs(
@@ -802,15 +795,17 @@ public class PredictionEngine {
                 blocks++;
             }
 
-            stabilityScores[n] = blocks == 0 ? 50 :
+            stability[n] = blocks == 0 ? 50 :
                 Math.max(0, 100 - deviation / blocks * 100);
         }
 
+        // 综合分数
         for (int n = 0; n < 10; n++) {
             scores[n] =
-                windowScores[n] * 0.75 +
-                trendScores[n] * 0.15 +
-                stabilityScores[n] * 0.10;
+                multiWindow[n] * 0.35 +
+                bayesianRate[n] * 0.45 +
+                gaussianRate[n] * 0.15 +
+                stability[n] * 0.05;
         }
 
         return topSeven(scores);
@@ -819,7 +814,6 @@ public class PredictionEngine {
     private static JSONObject buildSystemsV5(
         List<Draw> data
     ) throws Exception {
-
         JSONObject systemsV5 = new JSONObject();
 
         for (int s = 0; s < 3; s++) {
@@ -846,8 +840,6 @@ public class PredictionEngine {
         return systemsV5;
     }
 
-    // ---------------- 通用七码排序 ----------------
-
     private static List<Integer> topSeven(double[] scores) {
         List<Integer> result = new ArrayList<>();
 
@@ -867,8 +859,6 @@ public class PredictionEngine {
 
         return result;
     }
-
-    // ---------------- V2.2单码预测 ----------------
 
     private static int chooseSingle(List<Draw> data) {
         if (data.isEmpty()) return 0;
@@ -891,13 +881,9 @@ public class PredictionEngine {
         return best;
     }
 
-    // ---------------- V4.0完整性检查 ----------------
-
     private static boolean isCompleteV4(JSONObject systems) {
         return isCompleteSystemGroup(systems);
     }
-
-    // ---------------- V5.0完整性检查 ----------------
 
     private static boolean isCompleteV5(JSONObject systems) {
         return isCompleteSystemGroup(systems);
@@ -942,12 +928,27 @@ public class PredictionEngine {
         return true;
     }
 
-    // ---------------- 生成V4.0 ----------------
+    private static boolean isV5Settled(JSONObject systems) {
+        if (systems == null) return false;
+
+        for (String name : SYSTEM_NAMES) {
+            JSONObject item = systems.optJSONObject(name);
+
+            if (item == null) continue;
+
+            String status = item.optString("status", "");
+
+            if ("中".equals(status) || "挂".equals(status)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static JSONObject buildSystemsV4(
         List<Draw> data
     ) throws Exception {
-
         JSONObject result = new JSONObject();
 
         for (int s = 0; s < 3; s++) {
@@ -973,8 +974,6 @@ public class PredictionEngine {
 
         return result;
     }
-
-    // ---------------- 生成预测记录 ----------------
 
     private static boolean createPrediction(
         JSONArray records,
@@ -1010,7 +1009,7 @@ public class PredictionEngine {
                 record.put("createdAt", System.currentTimeMillis());
             }
 
-            // V3.0：只在缺少时补齐，旧数据不覆盖
+            // V3.0：旧记录不覆盖
             if (record.optJSONObject("systems") == null) {
                 JSONObject systems = new JSONObject();
 
@@ -1038,17 +1037,26 @@ public class PredictionEngine {
                 record.put("systems", systems);
             }
 
-            // V4.0：只在缺少或不完整时补齐
+            // V4.0
             if (!isCompleteV4(record.optJSONObject("systemsV4"))) {
                 record.put("systemsV4", buildSystemsV4(data));
             }
 
-            // V5.0：独立生成，不受V4.0是否存在影响
-            if (!isCompleteV5(record.optJSONObject("systemsV5"))) {
+            // V5.0新算法：当前目标期未结算时才升级
+            JSONObject oldV5 = record.optJSONObject("systemsV5");
+            String oldModel = record.optString("v5Model", "");
+
+            boolean needsUpgrade =
+                !isCompleteV5(oldV5) ||
+                !V5_MODEL.equals(oldModel);
+
+            if (needsUpgrade && !isV5Settled(oldV5)) {
                 record.put("systemsV5", buildSystemsV5(data));
+                record.put("v5Model", V5_MODEL);
+                record.put("v5GeneratedAt", System.currentTimeMillis());
             }
 
-            // V2.2：保留已有单码记录
+            // V2.2
             if (record.optJSONObject("singleCode") == null) {
                 JSONObject single = new JSONObject();
                 single.put("number", chooseSingle(data));
@@ -1059,8 +1067,7 @@ public class PredictionEngine {
                 record.put("singleCode", single);
             }
 
-            record.put("algorithm",
-                "V2.2+V3.0+V4.0+V5.0");
+            record.put("algorithm", "V2.2+V3.0+V4.0+V5.0");
 
             if (!isCompleteV4(record.optJSONObject("systemsV4"))) {
                 throw new Exception("V4.0数据结构不完整");
@@ -1068,6 +1075,10 @@ public class PredictionEngine {
 
             if (!isCompleteV5(record.optJSONObject("systemsV5"))) {
                 throw new Exception("V5.0数据结构不完整");
+            }
+
+            if (!V5_MODEL.equals(record.optString("v5Model", ""))) {
+                throw new Exception("V5.0算法版本标记不正确");
             }
 
             if (isNew) {
@@ -1110,8 +1121,6 @@ public class PredictionEngine {
             return false;
         }
     }
-
-    // ---------------- 自动结算 ----------------
 
     private static void settleRecords(
         JSONArray records, JSONArray drawArray
