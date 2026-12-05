@@ -948,23 +948,24 @@ private static List<Integer> chooseNumbersV4(
         return true;
     }
 
-    private static boolean isV5Settled(JSONObject systems) {
-        if (systems == null) return false;
+ private static boolean isV5Settled(JSONObject systems) {
+    if (systems == null) return false;
 
-        for (String name : SYSTEM_NAMES) {
-            JSONObject item = systems.optJSONObject(name);
+    // 三个系统必须全部结算，才算整条记录已结算
+    for (String name : SYSTEM_NAMES) {
+        JSONObject item = systems.optJSONObject(name);
 
-            if (item == null) continue;
+        if (item == null) return false;
 
-            String status = item.optString("status", "");
+        String status = item.optString("status", "");
 
-            if ("中".equals(status) || "挂".equals(status)) {
-                return true;
-            }
+        if (!"中".equals(status) && !"挂".equals(status)) {
+            return false;
         }
-
-        return false;
     }
+
+    return true;
+}
 
     private static JSONObject buildSystemsV4(
         List<Draw> data
