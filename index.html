@@ -398,27 +398,60 @@ function syncBackgroundData(){
     }
 
     const raw=window.AndroidBridge.getBackgroundData();
+
     if(!raw){
-      androidSyncAvailable=false;
-      return false;
+      throw new Error("Android没有返回后台数据");
     }
 
     const data=typeof raw==="string"?JSON.parse(raw):raw;
+
     if(!data||typeof data!=="object"){
-      androidSyncAvailable=false;
-      return false;
+      throw new Error("后台数据格式错误");
+    }
+
+    if(data.bridge_status==="ERROR"||data.error){
+      throw new Error(data.error||"Android后台读取失败");
+    }
+
+    if(data.bridge_connected===false){
+      throw new Error("Android桥接未连接");
+    }
+
+    if(!Array.isArray(data.draws)){
+      throw new Error("后台draws数据不是数组");
+    }
+
+    if(!Array.isArray(data.records)){
+      throw new Error("后台records数据不是数组");
     }
 
     androidSyncAvailable=true;
 
-    if(Array.isArray(data.draws))mergeDraws(data.draws);
-    if(Array.isArray(data.records))mergeRecords(data.records);
+    mergeDraws(data.draws);
+    mergeRecords(data.records);
 
     saveLocal();
+
+    console.log(
+      "Android后台同步成功：",
+      "开奖",data.draws.length,
+      "条；预测",data.records.length,
+      "条；V4",data.v4_records_count??"--",
+      "条；V5",data.v5_records_count??"--",
+      "条"
+    );
+
     return true;
+
   }catch(e){
-    console.log("后台数据同步失败：",e);
     androidSyncAvailable=false;
+
+    console.log("Android后台数据同步失败：",e);
+
+    setMessage(
+      "Android后台数据读取失败："+(e.message||String(e))
+    );
+
     return false;
   }
 }
